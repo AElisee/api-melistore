@@ -9,6 +9,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { readFile } from 'node:fs/promises';
 import { Repository } from 'typeorm';
+import { erreursZones } from '../commandes/regles.js';
 import { analyserImage } from './analyser-image.js';
 import {
   CHEMINS_PAGES,
@@ -44,6 +45,9 @@ const PARAMETRES_PAR_DEFAUT: Omit<Parametres, 'version' | 'misAJourLe'> = {
     'Des pièces dessinées et façonnées à la main, pensées pour se porter tous les jours et se transmettre.',
   heroBoutonLibelle: 'Découvrir la collection',
   heroBoutonPage: 'boutique',
+  zonesLivraison: [],
+  retraitActif: true,
+  adresseRetrait: null,
 };
 
 /**
@@ -137,6 +141,10 @@ export class ParametresService implements OnApplicationBootstrap {
         imageFond: image('hero-fond'),
         imageDecor: image('hero-decor'),
       },
+      livraison: {
+        zones: p.zonesLivraison ?? [],
+        retrait: { actif: p.retraitActif, adresse: p.adresseRetrait },
+      },
       version: p.version,
       misAJourLe: p.misAJourLe,
     };
@@ -147,6 +155,10 @@ export class ParametresService implements OnApplicationBootstrap {
     ...changements
   }: ModifierParametresDto): Promise<ParametresPublicsDto> {
     if (changements.menu) this.verifierMenu(changements.menu);
+    if (changements.zonesLivraison) {
+      const erreurs = erreursZones(changements.zonesLivraison);
+      if (erreurs.length > 0) throw new BadRequestException(erreurs);
+    }
 
     if (Object.keys(changements).length > 0) {
       // La version est incrémentée par TypeORM ; 0 ligne touchée = version périmée.

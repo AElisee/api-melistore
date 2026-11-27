@@ -5,6 +5,7 @@ import {
   UpdateDateColumn,
   VersionColumn,
 } from 'typeorm';
+import type { ZoneLivraison } from '../../commandes/regles.js';
 import type { Page } from '../constantes.js';
 
 export type ElementMenu = {
@@ -42,6 +43,18 @@ export class Parametres {
 
   @Column({ type: 'varchar', length: 20 })
   heroBoutonPage: Page;
+
+  /** Zones livrées et leurs frais (francs CFA), dans l'ordre affiché ; `null` = jamais réglées (aucune). */
+  @Column({ type: 'simple-json', nullable: true })
+  zonesLivraison: ZoneLivraison[] | null;
+
+  /** Le client peut retirer sa commande à la boutique, sans frais. */
+  @Column({ default: true })
+  retraitActif: boolean;
+
+  /** Adresse du retrait, affichée à la commande ; `null` = communiquée à la confirmation. */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  adresseRetrait: string | null;
 
   /** Incrémentée à chaque modification : refuse un enregistrement fait sur une version périmée. */
   @VersionColumn()

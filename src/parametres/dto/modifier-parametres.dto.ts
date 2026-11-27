@@ -9,6 +9,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   ValidateIf,
@@ -30,6 +31,8 @@ const SiPresent = () =>
   ValidateIf((_objet: object, valeur: unknown) => valeur !== undefined);
 
 const LISTE_PAGES = PAGES.join(', ');
+
+const MAX_ZONES_LIVRAISON = 50;
 
 export class ElementMenuDto {
   /** Page visée par l'entrée du menu. */
@@ -130,6 +133,50 @@ export class ModifierParametresDto {
     message: `La page du bouton doit être l'une de : ${LISTE_PAGES}.`,
   })
   heroBoutonPage?: Page;
+
+  /** Zones livrées, dans l'ordre affiché à la commande (liste vide : pas de livraison). */
+  @SiPresent()
+  @IsArray({ message: 'Les zones de livraison doivent être une liste.' })
+  @ArrayMaxSize(MAX_ZONES_LIVRAISON, {
+    message: `${MAX_ZONES_LIVRAISON} zones de livraison au plus.`,
+  })
+  @ValidateNested({ each: true })
+  @Type(() => ZoneLivraisonDto)
+  zonesLivraison?: ZoneLivraisonDto[];
+
+  /** Le client peut retirer sa commande à la boutique. */
+  @SiPresent()
+  @IsBoolean({ message: 'Le retrait en boutique doit être vrai ou faux.' })
+  retraitActif?: boolean;
+
+  /** Adresse du retrait ; vide pour la communiquer à la confirmation. */
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsString({ message: "L'adresse du retrait doit être un texte." })
+  @MaxLength(200, { message: "L'adresse du retrait dépasse 200 caractères." })
+  adresseRetrait?: string | null;
+}
+
+/** Zone livrée et ses frais. */
+export class ZoneLivraisonDto {
+  /**
+   * Commune, quartier ou ville livrée.
+   * @example "Cocody"
+   */
+  @Nettoyer()
+  @IsString({ message: 'Le nom de la zone de livraison doit être un texte.' })
+  @IsNotEmpty({ message: 'Chaque zone de livraison doit avoir un nom.' })
+  @MaxLength(80, { message: 'Un nom de zone de livraison dépasse 80 caractères.' })
+  destination: string;
+
+  /**
+   * Frais de livraison en francs CFA (0 pour une livraison offerte).
+   * @example 2000
+   */
+  @IsInt({ message: 'Les frais de livraison doivent être un montant entier en francs CFA.' })
+  @Min(0, { message: 'Les frais de livraison ne peuvent pas être négatifs.' })
+  @Max(1_000_000, { message: 'Les frais de livraison dépassent 1 000 000 F CFA.' })
+  frais: number;
 }
 
 export class TexteAlternatifDto {

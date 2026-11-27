@@ -124,7 +124,7 @@ describe('Comptes clients (e2e)', () => {
       .expect(400);
     expect(reponse.body.message).toEqual(
       expect.arrayContaining([
-        "Le tri doit être l'un de : recentes, nom, connexion.",
+        "Le tri doit être l'un de : recentes, nom, connexion, depense.",
         '100 comptes par page au plus.',
       ]),
     );

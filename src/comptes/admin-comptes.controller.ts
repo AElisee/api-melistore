@@ -12,7 +12,10 @@ import { ComptesRequeteDto, PageComptesDto } from './dto/comptes.dto.js';
 export class AdminComptesController {
   constructor(private readonly comptes: ComptesService) {}
 
-  /** Comptes utilisateurs : recherche (nom, e-mail, téléphone), tri et pagination. */
+  /**
+   * Comptes utilisateurs avec le nombre et le montant de leurs commandes (annulées exclues) :
+   * recherche (nom, e-mail, téléphone), `?clients=true` pour les clients seulement, tri et pagination.
+   */
   @Get()
   lister(@Query() requete: ComptesRequeteDto): Promise<PageComptesDto> {
     return this.comptes.lister(requete);

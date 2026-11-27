@@ -25,7 +25,6 @@ import { ProduitsService } from './produits.service.js';
   ],
   controllers: [BoutiqueController, AdminBoutiqueController],
   providers: [CatalogueService, ProduitsService, CatalogueExempleService],
-  // Les commandes liront le catalogue pour figer nom et prix et retirer le stock.
   exports: [ProduitsService],
 })
 export class BoutiqueModule {}

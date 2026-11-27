@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -25,7 +26,15 @@ export class ComptesRequeteDto {
   @MaxLength(100, { message: 'La recherche dépasse 100 caractères.' })
   recherche?: string;
 
-  /** Inscriptions récentes (par défaut), nom, ou dernière connexion. */
+  /** `true` : seulement les clients (au moins une commande non annulée). */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean({ message: 'Le filtre « clients » doit valoir true ou false.' })
+  clients?: boolean;
+
+  /** Inscriptions récentes (par défaut), nom, dernière connexion, ou montant dépensé. */
   @IsOptional()
   @IsIn(TRIS_COMPTES, {
     message: `Le tri doit être l'un de : ${TRIS_COMPTES.join(', ')}.`,
@@ -75,6 +84,15 @@ export class CompteClientDto {
 
   /** Dernière connexion (l'inscription en est une). */
   derniereConnexionLe: Date | null;
+
+  /** Commandes passées, annulées exclues. @example 3 */
+  nombreCommandes: number;
+
+  /** Total de ces commandes, en francs CFA. @example 135000 */
+  montantDepense: number;
+
+  /** Date de la dernière de ces commandes, `null` s'il n'en a aucune. */
+  derniereCommandeLe: Date | null;
 }
 
 export class PageComptesDto {

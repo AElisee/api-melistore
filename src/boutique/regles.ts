@@ -72,7 +72,7 @@ export const niveauProduit = (
 export const quantitePublique = (stock: number) =>
   Math.max(0, Math.min(stock, QUANTITE_MAX_PAR_LIGNE));
 
-const formatPrix = (prix: number) =>
+export const formatPrix = (prix: number) =>
   `${new Intl.NumberFormat('fr-FR').format(prix).replace(/\s/g, ' ')} FCFA`;
 
 /** Cohérence prix / stock d'un produit (les bornes de chaque champ sont vérifiées par le DTO). */
