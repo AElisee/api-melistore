@@ -7,13 +7,13 @@ import { AuthGuard } from './auth.guard.js';
 import { AuthClientController } from './client/auth-client.controller.js';
 import { AuthClientService } from './client/auth-client.service.js';
 import { Administrateur } from './entites/administrateur.entity.js';
-import { Client } from './entites/client.entity.js';
+import { Utilisateur } from './entites/utilisateur.entity.js';
 import { Session } from './entites/session.entity.js';
 import { MotsDePasseService } from './mots-de-passe.service.js';
 import { SessionsService } from './sessions.service.js';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Client, Administrateur, Session])],
+  imports: [TypeOrmModule.forFeature([Utilisateur, Administrateur, Session])],
   controllers: [AuthClientController, AuthAdminController],
   providers: [
     MotsDePasseService,

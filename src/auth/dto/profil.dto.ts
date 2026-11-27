@@ -1,9 +1,12 @@
 import type { Administrateur } from '../entites/administrateur.entity.js';
-import type { Client } from '../entites/client.entity.js';
+import type { Civilite } from '../constantes.js';
+import type { Utilisateur } from '../entites/utilisateur.entity.js';
 
 /** Compte client tel que la boutique l'affiche (sans mot de passe). */
 export class ProfilClientDto {
   id: number;
+  /** `null` pour les comptes créés avant que la civilité soit demandée. */
+  civilite: Civilite | null;
   prenom: string;
   nom: string;
   email: string;
@@ -11,9 +14,10 @@ export class ProfilClientDto {
   /** Date de création du compte. */
   creeLe: Date;
 
-  static depuis(client: Client): ProfilClientDto {
+  static depuis(client: Utilisateur): ProfilClientDto {
     return {
       id: client.id,
+      civilite: client.civilite,
       prenom: client.prenom,
       nom: client.nom,
       email: client.email,

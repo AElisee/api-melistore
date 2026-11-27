@@ -1,4 +1,8 @@
-import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { readFile } from 'node:fs/promises';
 import { Repository } from 'typeorm';
@@ -10,7 +14,10 @@ import { ProduitsService } from './produits.service.js';
 
 const DONNEES = 'catalogue-exemple';
 
-const DOSSIER_PHOTOS = new URL('../../assets/catalogue-exemple/', import.meta.url);
+const DOSSIER_PHOTOS = new URL(
+  '../../assets/catalogue-exemple/',
+  import.meta.url,
+);
 
 const TAILLES_BAGUE = ['T50', 'T52', 'T54', 'T56'];
 
@@ -27,7 +34,8 @@ const CATEGORIES = [
   },
   {
     nom: 'Colliers',
-    description: 'Chaînes fines et pendentifs, livrés dans leur écrin, prêts à offrir.',
+    description:
+      'Chaînes fines et pendentifs, livrés dans leur écrin, prêts à offrir.',
   },
   {
     nom: "Boucles d'oreilles",
@@ -48,16 +56,83 @@ const PRODUITS: {
   stock: number;
   tailles?: boolean;
 }[] = [
-  { nom: 'Solitaire Émeraude', categorie: 'bagues', prix: 450000, photo: 'bagues.jpg', stock: 0, tailles: true },
-  { nom: 'Pendentif Goutte', categorie: 'colliers', prix: 320000, prixBarre: 380000, photo: 'colliers.jpg', stock: 6 },
-  { nom: 'Pendants Cascade', categorie: 'boucles-d-oreilles', prix: 375000, photo: 'boucles.jpg', stock: 4 },
-  { nom: 'Jonc Serti', categorie: 'bracelets', prix: 650000, prixBarre: 750000, photo: 'bracelets.jpg', stock: 2 },
-  { nom: 'Pendants Saison', categorie: 'boucles-d-oreilles', prix: 350000, photo: 'tendance.jpg', stock: 8 },
-  { nom: 'Anneau Héritage', categorie: 'bagues', prix: 185000, photo: 'maison.jpg', stock: 0, tailles: true },
-  { nom: 'Chaîne Filigrane', categorie: 'colliers', prix: 145000, prixBarre: 175000, photo: 'colliers.jpg', stock: 12 },
-  { nom: 'Puces Éclat', categorie: 'boucles-d-oreilles', prix: 95000, prixBarre: 120000, photo: 'boucles.jpg', stock: 15 },
-  { nom: 'Bracelet Rivière', categorie: 'bracelets', prix: 495000, photo: 'bracelets.jpg', stock: 3 },
-  { nom: 'Bague Promesse', categorie: 'bagues', prix: 245000, photo: 'bagues.jpg', stock: 0, tailles: true },
+  {
+    nom: 'Solitaire Émeraude',
+    categorie: 'bagues',
+    prix: 450000,
+    photo: 'bagues.jpg',
+    stock: 0,
+    tailles: true,
+  },
+  {
+    nom: 'Pendentif Goutte',
+    categorie: 'colliers',
+    prix: 320000,
+    prixBarre: 380000,
+    photo: 'colliers.jpg',
+    stock: 6,
+  },
+  {
+    nom: 'Pendants Cascade',
+    categorie: 'boucles-d-oreilles',
+    prix: 375000,
+    photo: 'boucles.jpg',
+    stock: 4,
+  },
+  {
+    nom: 'Jonc Serti',
+    categorie: 'bracelets',
+    prix: 650000,
+    prixBarre: 750000,
+    photo: 'bracelets.jpg',
+    stock: 2,
+  },
+  {
+    nom: 'Pendants Saison',
+    categorie: 'boucles-d-oreilles',
+    prix: 350000,
+    photo: 'tendance.jpg',
+    stock: 8,
+  },
+  {
+    nom: 'Anneau Héritage',
+    categorie: 'bagues',
+    prix: 185000,
+    photo: 'maison.jpg',
+    stock: 0,
+    tailles: true,
+  },
+  {
+    nom: 'Chaîne Filigrane',
+    categorie: 'colliers',
+    prix: 145000,
+    prixBarre: 175000,
+    photo: 'colliers.jpg',
+    stock: 12,
+  },
+  {
+    nom: 'Puces Éclat',
+    categorie: 'boucles-d-oreilles',
+    prix: 95000,
+    prixBarre: 120000,
+    photo: 'boucles.jpg',
+    stock: 15,
+  },
+  {
+    nom: 'Bracelet Rivière',
+    categorie: 'bracelets',
+    prix: 495000,
+    photo: 'bracelets.jpg',
+    stock: 3,
+  },
+  {
+    nom: 'Bague Promesse',
+    categorie: 'bagues',
+    prix: 245000,
+    photo: 'bagues.jpg',
+    stock: 0,
+    tailles: true,
+  },
 ];
 
 @Injectable()

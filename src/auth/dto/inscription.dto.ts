@@ -1,5 +1,6 @@
 import {
   IsEmail,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -7,9 +8,19 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { CIVILITES, type Civilite } from '../constantes.js';
 import { Nettoyer, NormaliserEmail } from './transformations.js';
 
 export class InscriptionDto {
+  /**
+   * Civilité du client.
+   * @example "madame"
+   */
+  @IsIn(CIVILITES, {
+    message: `La civilité est obligatoire et doit être l'une de : ${CIVILITES.join(', ')}.`,
+  })
+  civilite: Civilite;
+
   /**
    * Prénom du client.
    * @example "Awa"

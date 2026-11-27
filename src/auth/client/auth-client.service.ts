@@ -1,13 +1,16 @@
 import {
+  BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { Not, QueryFailedError, Repository } from 'typeorm';
 import type { ConnexionDto } from '../dto/connexion.dto.js';
 import type { InscriptionDto } from '../dto/inscription.dto.js';
-import { Client } from '../entites/client.entity.js';
+import type { ModificationProfilDto } from '../dto/modification-profil.dto.js';
+import { Utilisateur } from '../entites/utilisateur.entity.js';
 import { MotsDePasseService } from '../mots-de-passe.service.js';
 
 const estDoublon = (erreur: unknown) =>
@@ -18,12 +21,12 @@ const estDoublon = (erreur: unknown) =>
 @Injectable()
 export class AuthClientService {
   constructor(
-    @InjectRepository(Client)
-    private readonly clients: Repository<Client>,
+    @InjectRepository(Utilisateur)
+    private readonly clients: Repository<Utilisateur>,
     private readonly motsDePasse: MotsDePasseService,
   ) {}
 
-  async inscrire(donnees: InscriptionDto): Promise<Client> {
+  async inscrire(donnees: InscriptionDto): Promise<Utilisateur> {
     const conflit = () =>
       new ConflictException(
         `Un compte client existe déjà avec l'adresse ${donnees.email}.`,
@@ -32,6 +35,7 @@ export class AuthClientService {
 
     try {
       const { identifiers } = await this.clients.insert({
+        civilite: donnees.civilite,
         prenom: donnees.prenom,
         nom: donnees.nom,
         email: donnees.email,
@@ -50,7 +54,7 @@ export class AuthClientService {
   }
 
   /** Vérifie l'e-mail et le mot de passe ; le message ne dit pas lequel des deux est faux. */
-  async connecter({ email, motDePasse }: ConnexionDto): Promise<Client> {
+  async connecter({ email, motDePasse }: ConnexionDto): Promise<Utilisateur> {
     const client = await this.clients
       .createQueryBuilder('client')
       .addSelect('client.motDePasse')
@@ -67,5 +71,64 @@ export class AuthClientService {
 
     await this.clients.update(client.id, { derniereConnexionLe: new Date() });
     return client;
+  }
+
+  /**
+   * Coordonnées modifiées par le client lui-même. Changer d'adresse e-mail (l'identifiant de
+   * connexion) exige le mot de passe actuel.
+   */
+  async modifierProfil(
+    client: Utilisateur,
+    { motDePasseActuel, ...donnees }: ModificationProfilDto,
+  ): Promise<Utilisateur> {
+    const nouvelEmail =
+      donnees.email !== undefined && donnees.email !== client.email
+        ? donnees.email
+        : undefined;
+    const conflit = () =>
+      new ConflictException(
+        `Un autre compte client utilise déjà l'adresse ${nouvelEmail}.`,
+      );
+
+    if (nouvelEmail) {
+      if (!motDePasseActuel) {
+        throw new BadRequestException([
+          "Saisissez votre mot de passe actuel pour changer d'adresse e-mail.",
+        ]);
+      }
+      const avecMotDePasse = await this.clients
+        .createQueryBuilder('client')
+        .addSelect('client.motDePasse')
+        .where('client.id = :id', { id: client.id })
+        .getOneOrFail();
+      const valide = await this.motsDePasse.verifier(
+        avecMotDePasse.motDePasse,
+        motDePasseActuel,
+      );
+      if (!valide) {
+        throw new ForbiddenException(
+          "Le mot de passe actuel est incorrect : l'adresse e-mail n'a pas été changée.",
+        );
+      }
+      if (
+        await this.clients.existsBy({ email: nouvelEmail, id: Not(client.id) })
+      ) {
+        throw conflit();
+      }
+    }
+
+    const modifications = Object.fromEntries(
+      Object.entries(donnees).filter(([, valeur]) => valeur !== undefined),
+    ) as Partial<Utilisateur>;
+    if (Object.keys(modifications).length > 0) {
+      try {
+        await this.clients.update(client.id, modifications);
+      } catch (erreur) {
+        // Deux comptes qui prennent la même adresse au même instant : l'index unique tranche.
+        if (estDoublon(erreur)) throw conflit();
+        throw erreur;
+      }
+    }
+    return this.clients.findOneByOrFail({ id: client.id });
   }
 }

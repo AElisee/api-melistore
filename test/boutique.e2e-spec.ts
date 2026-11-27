@@ -97,7 +97,9 @@ describe('Boutique (e2e)', () => {
       .post('/api/admin/boutique/collections')
       .send({ nom: `  ${nomCollection}  `, description: 'Robes et pantalons' })
       .expect(201);
-    const creee = (apres as StructureAdmin).collections.find((c) => c.nom === nomCollection);
+    const creee = (apres as StructureAdmin).collections.find(
+      (c) => c.nom === nomCollection,
+    );
     expect(creee?.id).toBe(`e2e-mode-${suffixe}`);
     collectionId = creee!.id;
 
@@ -105,7 +107,7 @@ describe('Boutique (e2e)', () => {
       .post('/api/admin/boutique/collections')
       .send({ nom: nomCollection.toUpperCase() })
       .expect(409);
-    expect(doublon.body.message).toContain('s\'appelle déjà');
+    expect(doublon.body.message).toContain("s'appelle déjà");
 
     await admin
       .post('/api/admin/boutique/categories')
@@ -130,13 +132,18 @@ describe('Boutique (e2e)', () => {
       .put('/api/admin/boutique/categories/ordre')
       .send({ collectionId, ids: [...ids].reverse() })
       .expect(200);
-    expect(trouver(body).categories.map((c) => c.nom)).toEqual(['Pantalons', 'Robes']);
+    expect(trouver(body).categories.map((c) => c.nom)).toEqual([
+      'Pantalons',
+      'Robes',
+    ]);
 
     const incomplet = await admin
       .put('/api/admin/boutique/categories/ordre')
       .send({ collectionId, ids: [ids[0]] })
       .expect(400);
-    expect(incomplet.body.message).toContain('La catégorie « Pantalons » manque dans la liste.');
+    expect(incomplet.body.message).toContain(
+      'La catégorie « Pantalons » manque dans la liste.',
+    );
 
     const sansCollection = await admin
       .put('/api/admin/boutique/categories/ordre')
@@ -153,7 +160,9 @@ describe('Boutique (e2e)', () => {
       .post('/api/admin/boutique/categories')
       .send({ nom })
       .expect(201);
-    const hors = (creee as StructureAdmin).horsCollection.find((c) => c.nom === nom);
+    const hors = (creee as StructureAdmin).horsCollection.find(
+      (c) => c.nom === nom,
+    );
     expect(hors?.collectionId).toBeNull();
     horsCollectionId = hors!.id;
 
@@ -169,8 +178,16 @@ describe('Boutique (e2e)', () => {
       .patch(`/api/admin/boutique/categories/${horsCollectionId}`)
       .send({ collectionId })
       .expect(200);
-    expect(trouver(rangee).categories.map((c) => c.nom)).toEqual(['Pantalons', 'Robes', nom]);
-    expect((rangee as StructureAdmin).horsCollection.some((c) => c.id === horsCollectionId)).toBe(false);
+    expect(trouver(rangee).categories.map((c) => c.nom)).toEqual([
+      'Pantalons',
+      'Robes',
+      nom,
+    ]);
+    expect(
+      (rangee as StructureAdmin).horsCollection.some(
+        (c) => c.id === horsCollectionId,
+      ),
+    ).toBe(false);
 
     const { body: sortie } = await admin
       .patch(`/api/admin/boutique/categories/${horsCollectionId}`)
@@ -191,7 +208,9 @@ describe('Boutique (e2e)', () => {
       .send({ collectionId: null, ids: ids.slice(0, -1) })
       .expect(400);
     expect(incomplet.body.message[0]).toContain('catégories hors collection');
-    expect(incomplet.body.message).toContain(`La catégorie « ${nom} » manque dans la liste.`);
+    expect(incomplet.body.message).toContain(
+      `La catégorie « ${nom} » manque dans la liste.`,
+    );
 
     const inconnue = await admin
       .post('/api/admin/boutique/categories')
@@ -201,14 +220,21 @@ describe('Boutique (e2e)', () => {
       "La collection « inconnue-e2e » n'existe pas ou a été supprimée : choisissez-en une autre, ou aucune.",
     ]);
 
-    await admin.delete(`/api/admin/boutique/categories/${horsCollectionId}`).expect(200);
+    await admin
+      .delete(`/api/admin/boutique/categories/${horsCollectionId}`)
+      .expect(200);
     horsCollectionId = '';
   });
 
   it('refuse un produit incohérent en listant toutes les erreurs, en français', async () => {
     const { body } = await admin
       .post('/api/admin/boutique/produits')
-      .send({ categorieId, nom: '', prix: -5, declinaisons: [{ nom: '', stock: 1 }] })
+      .send({
+        categorieId,
+        nom: '',
+        prix: -5,
+        declinaisons: [{ nom: '', stock: 1 }],
+      })
       .expect(400);
     expect(body.message).toEqual(
       expect.arrayContaining([
@@ -220,7 +246,12 @@ describe('Boutique (e2e)', () => {
 
     const { body: regles } = await admin
       .post('/api/admin/boutique/produits')
-      .send({ categorieId: 'inconnue-e2e', nom: 'Robe', prix: 1000, prixBarre: 900 })
+      .send({
+        categorieId: 'inconnue-e2e',
+        nom: 'Robe',
+        prix: 1000,
+        prixBarre: 900,
+      })
       .expect(400);
     expect(regles.message).toEqual([
       '« Robe » : le prix barré (900 FCFA) doit être supérieur au prix de vente (1 000 FCFA).',
@@ -280,7 +311,10 @@ describe('Boutique (e2e)', () => {
       .send(fiche)
       .expect(200);
     expect(modifie.version).toBe(2);
-    expect(modifie.declinaisons.map((d: { nom: string }) => d.nom)).toEqual(['S', 'L']);
+    expect(modifie.declinaisons.map((d: { nom: string }) => d.nom)).toEqual([
+      'S',
+      'L',
+    ]);
     expect(modifie.declinaisons[0].id).toBe(s.id);
     expect(modifie.niveauStock).toBe('ok');
 
@@ -322,7 +356,7 @@ describe('Boutique (e2e)', () => {
       .delete(`/api/admin/boutique/produits/${produitId}/photos/${premiere.id}`)
       .expect(409);
     expect(derniere.body.message).toBe(
-      "« Robe Ivoire » doit garder au moins une photo : ajoutez-en une autre avant de retirer celle-ci.",
+      '« Robe Ivoire » doit garder au moins une photo : ajoutez-en une autre avant de retirer celle-ci.',
     );
   });
 
@@ -330,9 +364,13 @@ describe('Boutique (e2e)', () => {
     const { body: structure } = await request(app.getHttpServer())
       .get('/api/boutique/structure')
       .expect(200);
-    const publique = structure.collections.find((c: { id: string }) => c.id === collectionId);
+    const publique = structure.collections.find(
+      (c: { id: string }) => c.id === collectionId,
+    );
     // Seule « Robes » a un produit : « Pantalons », vide, n'est pas montrée.
-    expect(publique.categories.map((c: { nom: string }) => c.nom)).toEqual(['Robes']);
+    expect(publique.categories.map((c: { nom: string }) => c.nom)).toEqual([
+      'Robes',
+    ]);
 
     const { body: page } = await request(app.getHttpServer())
       .get(`/api/boutique/produits?collection=${collectionId}&recherche=ivoire`)
@@ -341,13 +379,21 @@ describe('Boutique (e2e)', () => {
 
     // « Robes » est dans une collection : le filtre hors collection l'écarte.
     const { body: hors } = await request(app.getHttpServer())
-      .get('/api/boutique/produits?horsCollection=true&recherche=ivoire&parPage=48')
+      .get(
+        '/api/boutique/produits?horsCollection=true&recherche=ivoire&parPage=48',
+      )
       .expect(200);
-    expect(hors.elements.map((p: { id: string }) => p.id)).not.toContain(produitId);
+    expect(hors.elements.map((p: { id: string }) => p.id)).not.toContain(
+      produitId,
+    );
     const { body: dansCollection } = await request(app.getHttpServer())
-      .get('/api/boutique/produits?horsCollection=false&recherche=ivoire&parPage=48')
+      .get(
+        '/api/boutique/produits?horsCollection=false&recherche=ivoire&parPage=48',
+      )
       .expect(200);
-    expect(dansCollection.elements.map((p: { id: string }) => p.id)).toContain(produitId);
+    expect(dansCollection.elements.map((p: { id: string }) => p.id)).toContain(
+      produitId,
+    );
     await request(app.getHttpServer())
       .get('/api/boutique/produits?horsCollection=peut-etre')
       .expect(400);
@@ -364,8 +410,13 @@ describe('Boutique (e2e)', () => {
   });
 
   it('cache un produit masqué et refuse de supprimer une catégorie ou une collection non vide', async () => {
-    const { body: actuel } = await admin.get(`/api/admin/boutique/produits/${produitId}`);
-    const vide = await admin.patch(`/api/admin/boutique/produits/${produitId}`).send({}).expect(400);
+    const { body: actuel } = await admin.get(
+      `/api/admin/boutique/produits/${produitId}`,
+    );
+    const vide = await admin
+      .patch(`/api/admin/boutique/produits/${produitId}`)
+      .send({})
+      .expect(400);
     expect(vide.body.message).toEqual([
       'Rien à changer : envoyez au moins « masque », « misEnAvant » ou « tendance ».',
     ]);
@@ -377,7 +428,9 @@ describe('Boutique (e2e)', () => {
     const tendance = await request(app.getHttpServer())
       .get('/api/boutique/produits?tendance=true&parPage=48')
       .expect(200);
-    expect(tendance.body.elements.map((p: { id: string }) => p.id)).toContain(produitId);
+    expect(tendance.body.elements.map((p: { id: string }) => p.id)).toContain(
+      produitId,
+    );
 
     const { body: masque } = await admin
       .patch(`/api/admin/boutique/produits/${produitId}`)
@@ -394,7 +447,12 @@ describe('Boutique (e2e)', () => {
     });
     await admin
       .put(`/api/admin/boutique/produits/${produitId}`)
-      .send({ version: actuel.version, categorieId, nom: actuel.nom, prix: actuel.prix })
+      .send({
+        version: actuel.version,
+        categorieId,
+        nom: actuel.nom,
+        prix: actuel.prix,
+      })
       .expect(409);
     await request(app.getHttpServer())
       .get(`/api/boutique/produits/${produitId}`)
@@ -410,7 +468,9 @@ describe('Boutique (e2e)', () => {
     const collection = await admin
       .delete(`/api/admin/boutique/collections/${collectionId}`)
       .expect(409);
-    expect(collection.body.message).toContain('contient encore 2 catégories (Pantalons, Robes)');
+    expect(collection.body.message).toContain(
+      'contient encore 2 catégories (Pantalons, Robes)',
+    );
   });
 
   it('supprime le produit, puis la catégorie vide', async () => {

@@ -11,11 +11,11 @@ import {
   type EspaceSession,
 } from './constantes.js';
 import type { Administrateur } from './entites/administrateur.entity.js';
-import type { Client } from './entites/client.entity.js';
+import type { Utilisateur } from './entites/utilisateur.entity.js';
 import { Session } from './entites/session.entity.js';
 
 type Titulaire =
-  | { espace: 'client'; client: Client }
+  | { espace: 'client'; client: Utilisateur }
   | { espace: 'admin'; administrateur: Administrateur };
 
 const hacherJeton = (jeton: string) =>

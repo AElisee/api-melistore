@@ -128,7 +128,11 @@ export class ProduitsService implements OnApplicationBootstrap {
       qb.andWhere('p.tendance = :tendance', { tendance: requete.tendance });
     }
     this.trier(qb, requete.tri);
-    const { elements, total } = await this.page(qb, requete.page, requete.parPage);
+    const { elements, total } = await this.page(
+      qb,
+      requete.page,
+      requete.parPage,
+    );
     return {
       elements: elements.map((p) => this.versResume(p)),
       total,
@@ -185,7 +189,11 @@ export class ProduitsService implements OnApplicationBootstrap {
     else if (requete.tri === 'stock') {
       qb.addSelect(STOCK_TOTAL, 'stock_total').orderBy('stock_total', 'ASC');
     } else this.trier(qb, requete.tri);
-    const { elements, total } = await this.page(qb, requete.page, requete.parPage);
+    const { elements, total } = await this.page(
+      qb,
+      requete.page,
+      requete.parPage,
+    );
     return {
       elements: elements.map((p) => this.versAdmin(p)),
       total,
@@ -209,7 +217,12 @@ export class ProduitsService implements OnApplicationBootstrap {
   async creer(dto: CreerProduitDto): Promise<ProduitAdminDto> {
     const id = nouvelIdProduit(dto.nom);
     await this.base.transaction(async (m) => {
-      await this.verifier(m, dto, erreursDeclinaisons(dto.declinaisons ?? [], []), null);
+      await this.verifier(
+        m,
+        dto,
+        erreursDeclinaisons(dto.declinaisons ?? [], []),
+        null,
+      );
       await m.insert(Produit, { id, ...this.colonnes(dto), version: 1 });
       await this.enregistrerDeclinaisons(m, id, dto, []);
     });
@@ -220,7 +233,10 @@ export class ProduitsService implements OnApplicationBootstrap {
    * Remplace tous les champs et les déclinaisons. Refusé (409) si la version envoyée n'est plus
    * la bonne : le stock a pu bouger (commande, autre onglet) et serait écrasé.
    */
-  async modifier(id: string, dto: ModifierProduitDto): Promise<ProduitAdminDto> {
+  async modifier(
+    id: string,
+    dto: ModifierProduitDto,
+  ): Promise<ProduitAdminDto> {
     await this.base.transaction(async (m) => {
       const produit = await this.verrouiller(m, id);
       if (produit.version !== dto.version) {
@@ -414,13 +430,18 @@ export class ProduitsService implements OnApplicationBootstrap {
     }
     if (requete.horsCollection !== undefined) {
       qb.andWhere(
-        requete.horsCollection ? 'cat.collectionId IS NULL' : 'cat.collectionId IS NOT NULL',
+        requete.horsCollection
+          ? 'cat.collectionId IS NULL'
+          : 'cat.collectionId IS NOT NULL',
       );
     }
     if (requete.categorie) {
-      qb.andWhere('p.categorieId = :categorie', { categorie: requete.categorie });
+      qb.andWhere('p.categorieId = :categorie', {
+        categorie: requete.categorie,
+      });
     }
-    const recherche = requete.recherche && normaliserRecherche(requete.recherche);
+    const recherche =
+      requete.recherche && normaliserRecherche(requete.recherche);
     if (recherche) {
       qb.andWhere('p.recherche LIKE :recherche', {
         recherche: `%${echapperLike(recherche)}%`,
@@ -522,7 +543,9 @@ export class ProduitsService implements OnApplicationBootstrap {
       );
     }
     if (actuel && !(await m.existsBy(PhotoProduit, { produitId: actuel.id }))) {
-      erreurs.push(`« ${actuel.nom} » n'a aucune photo : ajoutez-en au moins une.`);
+      erreurs.push(
+        `« ${actuel.nom} » n'a aucune photo : ajoutez-en au moins une.`,
+      );
     }
     if (erreurs.length) throw new BadRequestException(erreurs);
 

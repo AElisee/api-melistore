@@ -30,3 +30,7 @@ export const MESSAGES_SESSION_EXPIREE: Record<EspaceSession, string> = {
   admin:
     "Votre session d'administration a expiré ou a été fermée : reconnectez-vous.",
 };
+
+/** Civilités proposées à l'inscription d'un client. */
+export const CIVILITES = ['madame', 'monsieur'] as const;
+export type Civilite = (typeof CIVILITES)[number];

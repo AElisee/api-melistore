@@ -75,7 +75,10 @@ export class CatalogueService {
             id: col.id,
             nom: col.nom,
             description: col.description,
-            nombreProduits: categories.reduce((s, c) => s + c.nombreProduits, 0),
+            nombreProduits: categories.reduce(
+              (s, c) => s + c.nombreProduits,
+              0,
+            ),
             categories,
           };
         })
@@ -119,10 +122,11 @@ export class CatalogueService {
 
   async creerCollection(dto: CreerCollectionDto): Promise<StructureAdminDto> {
     await this.base.transaction(async (m) => {
-      const existantes = await m.find(Collection, { select: { id: true, nom: true } });
+      const existantes = await m.find(Collection, {
+        select: { id: true, nom: true },
+      });
       this.verifierNomLibre(existantes, dto.nom, 'Une collection');
-      const position =
-        ((await m.maximum(Collection, 'position')) ?? -1) + 1;
+      const position = ((await m.maximum(Collection, 'position')) ?? -1) + 1;
       await m.insert(Collection, {
         id: nouvelIdentifiantLisible(
           dto.nom,
@@ -170,11 +174,13 @@ export class CatalogueService {
 
   async ordonnerCollections(ids: string[]): Promise<StructureAdminDto> {
     await this.base.transaction(async (m) => {
-      const existantes = await m.find(Collection, { order: { position: 'ASC' } });
+      const existantes = await m.find(Collection, {
+        order: { position: 'ASC' },
+      });
       const erreurs = erreursOrdre(ids, existantes, 'La collection');
       if (erreurs.length) {
         throw new BadRequestException([
-          "Ordre non enregistré : la liste envoyée ne correspond pas aux collections de la boutique, rechargez la page.",
+          'Ordre non enregistré : la liste envoyée ne correspond pas aux collections de la boutique, rechargez la page.',
           ...erreurs,
         ]);
       }
@@ -227,7 +233,9 @@ export class CatalogueService {
       if (!categorie) throw categorieIntrouvable(id);
       // Absente : inchangée ; `null` : la catégorie sort de sa collection.
       const collectionId =
-        dto.collectionId === undefined ? categorie.collectionId : dto.collectionId;
+        dto.collectionId === undefined
+          ? categorie.collectionId
+          : dto.collectionId;
       const groupe = await this.groupe(m, collectionId);
       const voisines = await m.find(Categorie, {
         where: { collectionId: collectionId ?? IsNull() },
@@ -239,7 +247,8 @@ export class CatalogueService {
       );
       const changements: Partial<Categorie> = {};
       if (dto.nom !== undefined) changements.nom = dto.nom;
-      if (dto.description !== undefined) changements.description = dto.description;
+      if (dto.description !== undefined)
+        changements.description = dto.description;
       // Autre collection, ou sortie de la collection : la catégorie se range en dernier.
       if (collectionId !== categorie.collectionId) {
         changements.collectionId = collectionId;
@@ -361,7 +370,11 @@ export class CatalogueService {
     quoi: string,
   ) {
     const cle = (t: string) =>
-      t.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+      t
+        .normalize('NFD')
+        .replace(/\p{Diacritic}/gu, '')
+        .toLowerCase()
+        .trim();
     const doublon = voisins.find((v) => cle(v.nom) === cle(nom));
     if (doublon) {
       throw new ConflictException(

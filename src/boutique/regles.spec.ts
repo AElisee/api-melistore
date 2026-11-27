@@ -31,7 +31,7 @@ describe('règles du catalogue', () => {
     expect(nouvelIdentifiantLisible('!!!', [], 'categorie')).toBe('categorie');
   });
 
-  it("donne au produit un identifiant lisible et imprévisible", () => {
+  it('donne au produit un identifiant lisible et imprévisible', () => {
     expect(nouvelIdProduit('Jonc Serti')).toMatch(/^jonc-serti-[0-9a-f]{6}$/);
   });
 

@@ -3,7 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
-import { Client } from './../src/auth/entites/client.entity.js';
+import { Utilisateur } from './../src/auth/entites/utilisateur.entity.js';
 import { configurerApplication } from './../src/configurer-application.js';
 
 // Nécessite la base MariaDB décrite dans .env (tables créées par synchronize).
@@ -24,7 +24,7 @@ describe('API (e2e)', () => {
 
   afterAll(async () => {
     // Les sessions du client de test sont supprimées en cascade.
-    await app.get(DataSource).getRepository(Client).delete({
+    await app.get(DataSource).getRepository(Utilisateur).delete({
       email: emailClient,
     });
     await app.close();
@@ -47,6 +47,7 @@ describe('API (e2e)', () => {
       expect(reponse.body.message).toEqual(
         expect.arrayContaining([
           "Le champ « role » n'est pas accepté.",
+          "La civilité est obligatoire et doit être l'une de : madame, monsieur.",
           'Le prénom est obligatoire.',
           'Le nom est obligatoire.',
           "L'adresse e-mail n'est pas valide.",
@@ -61,6 +62,7 @@ describe('API (e2e)', () => {
       const inscription = await navigateur
         .post('/api/auth/sign-up')
         .send({
+          civilite: 'madame',
           prenom: ' Awa ',
           nom: 'Koné',
           email: emailClient.toUpperCase(),
@@ -68,6 +70,7 @@ describe('API (e2e)', () => {
         })
         .expect(201);
       expect(inscription.body).toMatchObject({
+        civilite: 'madame',
         prenom: 'Awa',
         email: emailClient,
       });
@@ -94,10 +97,27 @@ describe('API (e2e)', () => {
       await navigateur.get('/api/me').expect(200);
     });
 
+    it('refuse une civilité inconnue', async () => {
+      const reponse = await request(app.getHttpServer())
+        .post('/api/auth/sign-up')
+        .send({
+          civilite: 'docteur',
+          prenom: 'Awa',
+          nom: 'Koné',
+          email: emailClient,
+          motDePasse: 'motdepasse-solide',
+        })
+        .expect(400);
+      expect(reponse.body.message).toEqual([
+        "La civilité est obligatoire et doit être l'une de : madame, monsieur.",
+      ]);
+    });
+
     it('refuse une deuxième inscription avec la même adresse', async () => {
       const reponse = await request(app.getHttpServer())
         .post('/api/auth/sign-up')
         .send({
+          civilite: 'madame',
           prenom: 'Awa',
           nom: 'Koné',
           email: emailClient,

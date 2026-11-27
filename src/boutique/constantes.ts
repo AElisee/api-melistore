@@ -19,7 +19,12 @@ export const MAX_MIS_EN_AVANT = 10;
 export const NIVEAUX_STOCK = ['ok', 'faible', 'epuise'] as const;
 export type NiveauStock = (typeof NIVEAUX_STOCK)[number];
 
-export const TRIS_PUBLICS = ['defaut', 'recent', 'prix-asc', 'prix-desc'] as const;
+export const TRIS_PUBLICS = [
+  'defaut',
+  'recent',
+  'prix-asc',
+  'prix-desc',
+] as const;
 export type TriPublic = (typeof TRIS_PUBLICS)[number];
 
 export const TRIS_ADMIN = [...TRIS_PUBLICS, 'nom', 'stock'] as const;

@@ -6,11 +6,17 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { CIVILITES, type Civilite } from '../constantes.js';
 
-@Entity('clients')
-export class Client {
+/** Compte de la boutique. Un utilisateur devient « client » à sa première commande (statut calculé). */
+@Entity('utilisateurs')
+export class Utilisateur {
   @PrimaryGeneratedColumn()
   id: number;
+
+  /** Demandée à l'inscription ; `null` pour les comptes créés avant. */
+  @Column({ type: 'enum', enum: CIVILITES, nullable: true })
+  civilite: Civilite | null;
 
   @Column({ length: 100 })
   prenom: string;

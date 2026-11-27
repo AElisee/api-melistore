@@ -6,7 +6,7 @@ import {
 import type { Request } from 'express';
 import { CLE_ACCES, type AccesRoute } from './constantes.js';
 import type { Administrateur } from './entites/administrateur.entity.js';
-import type { Client } from './entites/client.entity.js';
+import type { Utilisateur } from './entites/utilisateur.entity.js';
 
 const acces = (valeur: AccesRoute) => SetMetadata(CLE_ACCES, valeur);
 
@@ -25,7 +25,7 @@ export const AdminOnly = () => acces('admin');
 
 /** Client de la session courante, sur une route `@ClientOnly()`. */
 export const ClientConnecte = createParamDecorator(
-  (_: unknown, ctx: ExecutionContext): Client => {
+  (_: unknown, ctx: ExecutionContext): Utilisateur => {
     const compte = ctx.switchToHttp().getRequest<Request>().compte;
     if (compte?.espace !== 'client') {
       throw new Error(

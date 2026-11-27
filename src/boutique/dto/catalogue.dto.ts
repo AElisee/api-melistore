@@ -60,8 +60,14 @@ export class CreerCategorieDto {
    * @example "retro"
    */
   @IsOptional()
-  @IsString({ message: "La collection de la catégorie doit être un identifiant (texte) ou null." })
-  @IsNotEmpty({ message: "La collection de la catégorie ne peut pas être vide : envoyez null pour aucune." })
+  @IsString({
+    message:
+      'La collection de la catégorie doit être un identifiant (texte) ou null.',
+  })
+  @IsNotEmpty({
+    message:
+      'La collection de la catégorie ne peut pas être vide : envoyez null pour aucune.',
+  })
   collectionId?: string | null;
 
   /**
@@ -90,8 +96,14 @@ export class CreerCategorieDto {
  */
 export class ModifierCategorieDto {
   @IsOptional()
-  @IsString({ message: "La collection de la catégorie doit être un identifiant (texte) ou null." })
-  @IsNotEmpty({ message: "La collection de la catégorie ne peut pas être vide : envoyez null pour aucune." })
+  @IsString({
+    message:
+      'La collection de la catégorie doit être un identifiant (texte) ou null.',
+  })
+  @IsNotEmpty({
+    message:
+      'La collection de la catégorie ne peut pas être vide : envoyez null pour aucune.',
+  })
   collectionId?: string | null;
 
   @SiPresent()
@@ -127,10 +139,12 @@ export class OrdreCategoriesDto extends OrdreDto {
   /** Collection dont on range les catégories ; `null` : les catégories hors collection. */
   @ValidateIf((_o: object, v: unknown) => v !== null)
   @IsString({
-    message: "Indiquez la collection des catégories à ranger (identifiant), ou null pour celles hors collection.",
+    message:
+      'Indiquez la collection des catégories à ranger (identifiant), ou null pour celles hors collection.',
   })
   @IsNotEmpty({
-    message: "Indiquez la collection des catégories à ranger (identifiant), ou null pour celles hors collection.",
+    message:
+      'Indiquez la collection des catégories à ranger (identifiant), ou null pour celles hors collection.',
   })
   collectionId: string | null;
 }

@@ -8,7 +8,7 @@ import {
 } from 'typeorm';
 import type { EspaceSession } from '../constantes.js';
 import { Administrateur } from './administrateur.entity.js';
-import { Client } from './client.entity.js';
+import { Utilisateur } from './utilisateur.entity.js';
 
 @Entity('sessions')
 export class Session {
@@ -23,8 +23,8 @@ export class Session {
   @Column({ type: 'enum', enum: ['client', 'admin'] })
   espace: EspaceSession;
 
-  @ManyToOne(() => Client, { nullable: true, onDelete: 'CASCADE' })
-  client: Client | null;
+  @ManyToOne(() => Utilisateur, { nullable: true, onDelete: 'CASCADE' })
+  client: Utilisateur | null;
 
   @ManyToOne(() => Administrateur, { nullable: true, onDelete: 'CASCADE' })
   administrateur: Administrateur | null;

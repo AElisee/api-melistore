@@ -1,9 +1,9 @@
 import type { Administrateur } from './entites/administrateur.entity.js';
-import type { Client } from './entites/client.entity.js';
+import type { Utilisateur } from './entites/utilisateur.entity.js';
 
 /** Compte rattaché à la requête par le garde d'authentification. */
 export type CompteConnecte =
-  | { espace: 'client'; sessionId: number; client: Client }
+  | { espace: 'client'; sessionId: number; client: Utilisateur }
   | { espace: 'admin'; sessionId: number; administrateur: Administrateur };
 
 declare global {

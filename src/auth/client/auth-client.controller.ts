@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
   Req,
   Res,
@@ -14,8 +15,9 @@ import type { Request, Response } from 'express';
 import { ClientConnecte, ClientOnly, Public } from '../decorateurs.js';
 import { ConnexionDto } from '../dto/connexion.dto.js';
 import { InscriptionDto } from '../dto/inscription.dto.js';
+import { ModificationProfilDto } from '../dto/modification-profil.dto.js';
 import { ProfilClientDto } from '../dto/profil.dto.js';
-import type { Client } from '../entites/client.entity.js';
+import type { Utilisateur } from '../entites/utilisateur.entity.js';
 import { SessionsService } from '../sessions.service.js';
 import { AuthClientService } from './auth-client.service.js';
 
@@ -74,7 +76,25 @@ export class AuthClientController {
   @ClientOnly()
   @ApiCookieAuth('client')
   @Get('me')
-  profil(@ClientConnecte() client: Client): ProfilClientDto {
+  profil(@ClientConnecte() client: Utilisateur): ProfilClientDto {
     return ProfilClientDto.depuis(client);
+  }
+
+  /**
+   * Modifie les coordonnées du client connecté (seuls les champs envoyés changent).
+   * Une nouvelle adresse e-mail exige `motDePasseActuel` : 400 s'il manque, 403 s'il est faux,
+   * 409 si un autre compte utilise déjà l'adresse.
+   */
+  @ClientOnly()
+  @ApiCookieAuth('client')
+  @Throttle(LIMITE_AUTH)
+  @Patch('me')
+  async modifierProfil(
+    @ClientConnecte() client: Utilisateur,
+    @Body() donnees: ModificationProfilDto,
+  ): Promise<ProfilClientDto> {
+    return ProfilClientDto.depuis(
+      await this.authClient.modifierProfil(client, donnees),
+    );
   }
 }

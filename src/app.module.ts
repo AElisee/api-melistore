@@ -6,6 +6,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module.js';
 import { BoutiqueModule } from './boutique/boutique.module.js';
+import { ComptesModule } from './comptes/comptes.module.js';
 import { ParametresModule } from './parametres/parametres.module.js';
 import { SanteModule } from './sante/sante.module.js';
 
@@ -43,6 +44,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
     AuthModule,
     BoutiqueModule,
+    ComptesModule,
     ParametresModule,
     SanteModule,
   ],

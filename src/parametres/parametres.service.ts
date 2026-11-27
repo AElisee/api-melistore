@@ -58,7 +58,8 @@ const IMAGES_PAR_DEFAUT: {
   {
     emplacement: 'hero-fond',
     fichier: 'hero-fond.jpg',
-    texteAlternatif: 'Collier doré à pendentif émeraude posé sur un satin champagne',
+    texteAlternatif:
+      'Collier doré à pendentif émeraude posé sur un satin champagne',
   },
   { emplacement: 'hero-decor', fichier: 'hero-decor.png', texteAlternatif: '' },
 ];

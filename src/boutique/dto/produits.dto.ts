@@ -59,7 +59,9 @@ class FiltresProduitsDto {
   /** `true` : seulement les produits des catégories hors collection ; `false` : seulement les autres. */
   @IsOptional()
   @BooleenDeRequete()
-  @IsBoolean({ message: 'Le filtre « horsCollection » doit valoir true ou false.' })
+  @IsBoolean({
+    message: 'Le filtre « horsCollection » doit valoir true ou false.',
+  })
   horsCollection?: boolean;
 
   /** Texte cherché dans le nom (sans tenir compte des accents ni des espaces). */
@@ -93,7 +95,9 @@ export class ProduitsPublicsRequeteDto extends FiltresProduitsDto {
   /** Produit à exclure (« Vous aimerez aussi » sur une fiche). */
   @IsOptional()
   @VideCommeAbsent()
-  @IsString({ message: 'Le filtre « sauf » doit être un identifiant de produit.' })
+  @IsString({
+    message: 'Le filtre « sauf » doit être un identifiant de produit.',
+  })
   sauf?: string;
 
   @IsOptional()
@@ -153,13 +157,19 @@ export class DeclinaisonEnvoyeeDto {
    */
   @Nettoyer()
   @IsString({ message: 'Le nom de chaque déclinaison doit être un texte.' })
-  @IsNotEmpty({ message: 'Chaque déclinaison doit avoir un nom (ex. « T52 »).' })
+  @IsNotEmpty({
+    message: 'Chaque déclinaison doit avoir un nom (ex. « T52 »).',
+  })
   @MaxLength(40, { message: 'Un nom de déclinaison dépasse 40 caractères.' })
   nom: string;
 
-  @IsInt({ message: 'Le stock de chaque déclinaison doit être un nombre entier.' })
+  @IsInt({
+    message: 'Le stock de chaque déclinaison doit être un nombre entier.',
+  })
   @Min(0, { message: 'Le stock d’une déclinaison ne peut pas être négatif.' })
-  @Max(STOCK_MAX, { message: `Le stock d’une déclinaison dépasse ${STOCK_MAX}.` })
+  @Max(STOCK_MAX, {
+    message: `Le stock d’une déclinaison dépasse ${STOCK_MAX}.`,
+  })
   stock: number;
 }
 

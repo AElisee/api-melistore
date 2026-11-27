@@ -1,8 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import {
-  type NiveauStock,
-  QUANTITE_MAX_PAR_LIGNE,
-} from './constantes.js';
+import { type NiveauStock, QUANTITE_MAX_PAR_LIGNE } from './constantes.js';
 
 /**
  * Règles du catalogue, sans base de données (testées dans `regles.spec.ts`).
@@ -164,7 +161,8 @@ export const erreursOrdre = (
     vus.add(id);
   }
   for (const { id } of existants) {
-    if (!vus.has(id)) erreurs.push(`${quoi} ${libelle(id)} manque dans la liste.`);
+    if (!vus.has(id))
+      erreurs.push(`${quoi} ${libelle(id)} manque dans la liste.`);
   }
   return erreurs;
 };
