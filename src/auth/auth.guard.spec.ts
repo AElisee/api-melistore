@@ -1,20 +1,28 @@
-import { UnauthorizedException, type ExecutionContext } from '@nestjs/common';
+import {
+  ForbiddenException,
+  UnauthorizedException,
+  type ExecutionContext,
+} from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
 import { AuthGuard } from './auth.guard.js';
 import type { CompteConnecte } from './compte-connecte.js';
-import type { AccesRoute } from './constantes.js';
+import { CLE_ACCES, type AccesRoute } from './constantes.js';
+import type { Permission } from './permissions.js';
 import type { SessionsService } from './sessions.service.js';
 
 const preparer = (
   acces: AccesRoute | undefined,
   cookies: Record<string, string>,
   compte: CompteConnecte | null = null,
+  permissions?: Permission[],
 ) => {
   const req: { cookies: Record<string, string>; compte?: CompteConnecte } = {
     cookies,
   };
   const reflector = {
-    getAllAndOverride: vi.fn().mockReturnValue(acces),
+    getAllAndOverride: vi.fn((cle: string) =>
+      cle === CLE_ACCES ? acces : permissions,
+    ),
   } as unknown as Reflector;
   const valider = vi.fn().mockResolvedValue(compte);
   const sessions = { valider } as unknown as SessionsService;
@@ -77,5 +85,42 @@ describe('AuthGuard', () => {
     );
     await expect(garde.canActivate(contexte)).resolves.toBe(true);
     expect(req.compte).toBe(compteClient);
+  });
+
+  const compteAdmin = (proprietaire: boolean, permissions: Permission[]) =>
+    ({
+      espace: 'admin',
+      sessionId: 2,
+      administrateur: { id: 4, proprietaire, permissions, actif: true },
+    }) as unknown as CompteConnecte;
+
+  it('refuse (403) une route dont le membre n’a pas la permission', async () => {
+    const { garde, contexte } = preparer(
+      'admin',
+      { melistore_admin_session: 'jeton-admin' },
+      compteAdmin(false, ['avis.consulter', 'commandes.consulter']),
+      ['commandes.annuler'],
+    );
+    const refus = garde.canActivate(contexte);
+    await expect(refus).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(refus).rejects.toThrow('« Commandes : annuler »');
+  });
+
+  it('laisse passer un membre qui a l’une des permissions, et le propriétaire partout', async () => {
+    for (const compte of [
+      compteAdmin(false, ['commandes.annuler']),
+      compteAdmin(false, ['produits.ajouter']),
+      // Ancien code, d'avant les actions : il vaut toutes celles du module.
+      compteAdmin(false, ['commandes' as Permission]),
+      compteAdmin(true, []),
+    ]) {
+      const { garde, contexte } = preparer(
+        'admin',
+        { melistore_admin_session: 'jeton-admin' },
+        compte,
+        ['commandes.annuler', 'produits.ajouter'],
+      );
+      await expect(garde.canActivate(contexte)).resolves.toBe(true);
+    }
   });
 });

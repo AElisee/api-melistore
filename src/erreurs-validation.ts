@@ -15,6 +15,9 @@ const lister = (erreurs: ValidationError[], parent = ''): string[] =>
     return [...messages, ...lister(erreur.children ?? [], chemin)];
   });
 
-/** Réponse 400 qui liste toutes les erreurs de validation, en français. */
+/**
+ * Réponse 400 qui liste toutes les erreurs de validation, en français, chacune une fois (plusieurs
+ * contraintes d'un champ peuvent partager le même message).
+ */
 export const erreursValidation = (erreurs: ValidationError[]) =>
-  new BadRequestException(lister(erreurs));
+  new BadRequestException([...new Set(lister(erreurs))]);

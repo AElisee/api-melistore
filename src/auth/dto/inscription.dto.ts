@@ -9,7 +9,13 @@ import {
   MinLength,
 } from 'class-validator';
 import { CIVILITES, type Civilite } from '../constantes.js';
-import { Nettoyer, NormaliserEmail } from './transformations.js';
+import {
+  MOTIF_TELEPHONE,
+  messageTelephone,
+  Nettoyer,
+  NormaliserEmail,
+  NormaliserTelephone,
+} from './transformations.js';
 
 export class InscriptionDto {
   /**
@@ -51,16 +57,13 @@ export class InscriptionDto {
   email: string;
 
   /**
-   * Téléphone (facultatif) : chiffres, espaces, points, tirets et « + » initial.
-   * @example "+225 07 00 00 00 00"
+   * Téléphone (facultatif), enregistré au format « 07 00 00 00 00 » (+225 retiré).
+   * @example "07 00 00 00 00"
    */
+  @NormaliserTelephone(undefined)
   @IsOptional()
-  @Nettoyer()
   @IsString({ message: 'Le téléphone doit être une chaîne de caractères.' })
-  @Matches(/^\+?[0-9 .-]{6,30}$/, {
-    message:
-      'Le téléphone ne doit contenir que des chiffres, espaces, points ou tirets (6 à 30 caractères), avec un « + » facultatif au début.',
-  })
+  @Matches(MOTIF_TELEPHONE, { message: messageTelephone('Le téléphone') })
   telephone?: string;
 
   /** Mot de passe : 8 à 128 caractères. */

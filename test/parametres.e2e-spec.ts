@@ -76,6 +76,8 @@ describe('Paramètres (e2e)', () => {
     ]);
     expect(body.menu[0]).toHaveProperty('chemin');
     expect(body.hero.titre).toEqual(expect.any(String));
+    // Trois cases fixes, `null` pour un emplacement vide.
+    expect(body.photosBoutique).toHaveLength(3);
   });
 
   it('réserve la modification aux administrateurs', async () => {
@@ -116,6 +118,88 @@ describe('Paramètres (e2e)', () => {
       .send({ version: avant.version, nomBoutique: 'Autre nom' })
       .expect(409);
     expect(conflit.body.message).toContain('modifiés entre-temps');
+  });
+
+  it('enregistre la localisation, le contact et les horaires', async () => {
+    const { body: avant } = await admin.get('/api/parametres');
+    const horaires = [
+      'lundi',
+      'mardi',
+      'mercredi',
+      'jeudi',
+      'vendredi',
+      'samedi',
+      'dimanche',
+    ].map((jour) => ({
+      jour,
+      ouvert: jour !== 'dimanche',
+      ouverture: '08:30',
+      fermeture: '18:00',
+    }));
+
+    const { body } = await admin
+      .patch('/api/admin/parametres')
+      .send({
+        version: avant.version,
+        adresseBoutique: ' Rue des Jardins, Cocody ',
+        villeBoutique: 'Abidjan',
+        paysBoutique: '',
+        lienCarte: 'https://maps.app.goo.gl/exemple',
+        telephoneContact: '+225 07 00 00 00 00',
+        telephoneFixeContact: '+225 27 22 00 00 00',
+        emailContact: 'contact@exemple.ci',
+        reseauxSociaux: {
+          instagram: 'https://instagram.com/exemple',
+          facebook: '',
+        },
+        horaires,
+      })
+      .expect(200);
+    expect(body.localisation).toEqual({
+      adresse: 'Rue des Jardins, Cocody',
+      ville: 'Abidjan',
+      pays: null,
+      indications: avant.localisation.indications,
+      lienCarte: 'https://maps.app.goo.gl/exemple',
+    });
+    expect(body.contact.telephoneFixe).toBe('27 22 00 00 00');
+    expect(body.contact.reseaux).toEqual([
+      { reseau: 'instagram', url: 'https://instagram.com/exemple' },
+    ]);
+    expect(body.horaires).toEqual(horaires);
+
+    const refus = await admin
+      .patch('/api/admin/parametres')
+      .send({
+        version: body.version,
+        lienCarte: 'maps.google.com',
+        emailContact: 'pas-un-email',
+        reseauxSociaux: { tiktok: 'javascript:alert(1)' },
+        horaires: horaires.map((h) =>
+          h.jour === 'lundi' ? { ...h, ouverture: '19:00' } : h,
+        ),
+      })
+      .expect(400);
+    expect(refus.body.message).toEqual(
+      expect.arrayContaining([
+        'Le lien de la carte doit être une adresse web complète, commençant par https://.',
+        "L'e-mail de contact n'est pas valide.",
+        'Le lien TikTok doit être une adresse web complète, commençant par https://.',
+      ]),
+    );
+
+    const horairesFaux = await admin
+      .patch('/api/admin/parametres')
+      .send({
+        version: body.version,
+        horaires: horaires.map((h) =>
+          h.jour === 'lundi' ? { ...h, ouverture: '19:00' } : h,
+        ),
+      })
+      .expect(400);
+    expect(horairesFaux.body.message).toEqual([
+      "Lundi : la fermeture (18:00) doit venir après l'ouverture (19:00).",
+    ]);
   });
 
   it('refuse un menu incomplet et un titre effacé, en nommant chaque problème', async () => {

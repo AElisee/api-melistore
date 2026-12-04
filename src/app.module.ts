@@ -5,11 +5,16 @@ import { createObserveModule } from '@nestjs/observe';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module.js';
+import { AvisModule } from './avis/avis.module.js';
 import { BoutiqueModule } from './boutique/boutique.module.js';
 import { CommandesModule } from './commandes/commandes.module.js';
 import { ComptesModule } from './comptes/comptes.module.js';
+import { EquipeModule } from './equipe/equipe.module.js';
+import { JournalModule } from './journal/journal.module.js';
 import { ParametresModule } from './parametres/parametres.module.js';
 import { SanteModule } from './sante/sante.module.js';
+import { TableauDeBordModule } from './tableau-de-bord/tableau-de-bord.module.js';
+import { VisitesModule } from './visites/visites.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -44,11 +49,16 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       serviceId: 'api',
     }),
     AuthModule,
+    AvisModule,
     BoutiqueModule,
     CommandesModule,
     ComptesModule,
+    EquipeModule,
+    JournalModule,
     ParametresModule,
     SanteModule,
+    TableauDeBordModule,
+    VisitesModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

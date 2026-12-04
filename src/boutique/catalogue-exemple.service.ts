@@ -30,7 +30,7 @@ const CATEGORIES = [
   {
     nom: 'Bagues',
     description:
-      'Or 18 carats et pierres sélectionnées une à une. Taille ajustable à la demande en atelier.',
+      'Or 18 carats et pierres sélectionnées une à une, en plusieurs tailles.',
   },
   {
     nom: 'Colliers',
@@ -43,7 +43,7 @@ const CATEGORIES = [
   },
   {
     nom: 'Bracelets',
-    description: 'Joncs et chaînes en or, finis et polis à la main.',
+    description: 'Joncs et chaînes en or, aux finitions soignées.',
   },
 ];
 

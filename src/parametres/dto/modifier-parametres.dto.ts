@@ -4,19 +4,26 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsEmail,
   IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
-  Max,
+  IsUrl,
+  Matches,
   MaxLength,
   Min,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { Nettoyer } from '../../auth/dto/transformations.js';
-import { PAGES, type Page } from '../constantes.js';
+import {
+  MOTIF_TELEPHONE,
+  messageTelephone,
+  Nettoyer,
+  NormaliserTelephone,
+} from '../../auth/dto/transformations.js';
+import { JOURS, type Jour, PAGES, type Page } from '../constantes.js';
 
 /** Chaîne nettoyée ; une chaîne vide devient `null` (champ effacé). */
 const NettoyerOuVider = () =>
@@ -32,7 +39,16 @@ const SiPresent = () =>
 
 const LISTE_PAGES = PAGES.join(', ');
 
-const MAX_ZONES_LIVRAISON = 50;
+/** Lien web complet, `http://` ou `https://`. */
+const Lien = (nom: string) =>
+  IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true },
+    {
+      message: `${nom} doit être une adresse web complète, commençant par https://.`,
+    },
+  );
+
+const MOTIF_HEURE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 export class ElementMenuDto {
   /** Page visée par l'entrée du menu. */
@@ -56,6 +72,44 @@ export class ElementMenuDto {
     message: "La visibilité d'une entrée du menu doit être vrai ou faux.",
   })
   visible: boolean;
+}
+
+/** Lien de chaque réseau (`facebook`, `instagram`, `tiktok`, `pinterest`, `snapchat`) ; vide = non affiché. */
+export class ReseauxSociauxDto {
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsString({ message: 'Le lien Facebook doit être un texte.' })
+  @MaxLength(300, { message: 'Le lien Facebook dépasse 300 caractères.' })
+  @Lien('Le lien Facebook')
+  facebook?: string | null;
+
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsString({ message: 'Le lien Instagram doit être un texte.' })
+  @MaxLength(300, { message: 'Le lien Instagram dépasse 300 caractères.' })
+  @Lien('Le lien Instagram')
+  instagram?: string | null;
+
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsString({ message: 'Le lien TikTok doit être un texte.' })
+  @MaxLength(300, { message: 'Le lien TikTok dépasse 300 caractères.' })
+  @Lien('Le lien TikTok')
+  tiktok?: string | null;
+
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsString({ message: 'Le lien Pinterest doit être un texte.' })
+  @MaxLength(300, { message: 'Le lien Pinterest dépasse 300 caractères.' })
+  @Lien('Le lien Pinterest')
+  pinterest?: string | null;
+
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsString({ message: 'Le lien Snapchat doit être un texte.' })
+  @MaxLength(300, { message: 'Le lien Snapchat dépasse 300 caractères.' })
+  @Lien('Le lien Snapchat')
+  snapchat?: string | null;
 }
 
 /** Champs à modifier : seuls les champs envoyés sont changés. */
@@ -102,7 +156,7 @@ export class ModifierParametresDto {
 
   /**
    * Titre du hero ; le passage entre astérisques s'affiche en italique.
-   * @example "Des bijoux faits main, pour *durer*."
+   * @example "Des bijoux choisis pour *durer*."
    */
   @SiPresent()
   @Nettoyer()
@@ -134,15 +188,10 @@ export class ModifierParametresDto {
   })
   heroBoutonPage?: Page;
 
-  /** Zones livrées, dans l'ordre affiché à la commande (liste vide : pas de livraison). */
+  /** Livraison à domicile proposée (le client indique où il se trouve, frais fixés à la confirmation). */
   @SiPresent()
-  @IsArray({ message: 'Les zones de livraison doivent être une liste.' })
-  @ArrayMaxSize(MAX_ZONES_LIVRAISON, {
-    message: `${MAX_ZONES_LIVRAISON} zones de livraison au plus.`,
-  })
-  @ValidateNested({ each: true })
-  @Type(() => ZoneLivraisonDto)
-  zonesLivraison?: ZoneLivraisonDto[];
+  @IsBoolean({ message: 'La livraison à domicile doit être vraie ou fausse.' })
+  livraisonActive?: boolean;
 
   /** Le client peut retirer sa commande à la boutique. */
   @SiPresent()
@@ -155,28 +204,119 @@ export class ModifierParametresDto {
   @IsString({ message: "L'adresse du retrait doit être un texte." })
   @MaxLength(200, { message: "L'adresse du retrait dépasse 200 caractères." })
   adresseRetrait?: string | null;
+
+  /** Rue ou quartier de la boutique ; vide pour l'effacer. */
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsString({ message: "L'adresse de la boutique doit être un texte." })
+  @MaxLength(200, {
+    message: "L'adresse de la boutique dépasse 200 caractères.",
+  })
+  adresseBoutique?: string | null;
+
+  /** @example "Abidjan" */
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsString({ message: 'La ville doit être un texte.' })
+  @MaxLength(80, { message: 'La ville dépasse 80 caractères.' })
+  villeBoutique?: string | null;
+
+  /** @example "Côte d'Ivoire" */
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsString({ message: 'Le pays doit être un texte.' })
+  @MaxLength(80, { message: 'Le pays dépasse 80 caractères.' })
+  paysBoutique?: string | null;
+
+  /** Repère pour trouver la boutique ; vide pour l'effacer. */
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsString({ message: "Les indications d'accès doivent être un texte." })
+  @MaxLength(300, {
+    message: "Les indications d'accès dépassent 300 caractères.",
+  })
+  indicationsBoutique?: string | null;
+
+  /** Lien vers la boutique sur une carte (Google Maps…) ; vide pour l'effacer. */
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsString({ message: 'Le lien de la carte doit être un texte.' })
+  @MaxLength(500, { message: 'Le lien de la carte dépasse 500 caractères.' })
+  @Lien('Le lien de la carte')
+  lienCarte?: string | null;
+
+  /** @example "+225 07 00 00 00 00" */
+  @IsOptional()
+  @NormaliserTelephone(null)
+  @IsString({ message: 'Le téléphone de contact doit être un texte.' })
+  @Matches(MOTIF_TELEPHONE, {
+    message: messageTelephone('Le téléphone de contact'),
+  })
+  telephoneContact?: string | null;
+
+  /** Ligne fixe de la boutique. @example "+225 27 22 00 00 00" */
+  @IsOptional()
+  @NormaliserTelephone(null)
+  @IsString({ message: 'Le téléphone fixe doit être un texte.' })
+  @Matches(MOTIF_TELEPHONE, {
+    message: messageTelephone('Le téléphone fixe'),
+  })
+  telephoneFixeContact?: string | null;
+
+  /** @example "+225 07 00 00 00 00" */
+  @IsOptional()
+  @NormaliserTelephone(null)
+  @IsString({ message: 'Le numéro WhatsApp doit être un texte.' })
+  @Matches(MOTIF_TELEPHONE, {
+    message: messageTelephone('Le numéro WhatsApp'),
+  })
+  whatsappContact?: string | null;
+
+  /** @example "contact@melistore.ci" */
+  @IsOptional()
+  @NettoyerOuVider()
+  @IsEmail({}, { message: "L'e-mail de contact n'est pas valide." })
+  @MaxLength(254, { message: "L'e-mail de contact dépasse 254 caractères." })
+  emailContact?: string | null;
+
+  /** Liens des réseaux sociaux ; un réseau absent ou vide n'est pas affiché. */
+  @SiPresent()
+  @ValidateNested()
+  @Type(() => ReseauxSociauxDto)
+  reseauxSociaux?: ReseauxSociauxDto;
+
+  /** Les sept jours, du lundi au dimanche. */
+  @SiPresent()
+  @IsArray({ message: 'Les horaires doivent être une liste.' })
+  @ArrayMaxSize(JOURS.length, {
+    message: `Les horaires donnent les ${JOURS.length} jours de la semaine, pas plus.`,
+  })
+  @ValidateNested({ each: true })
+  @Type(() => HoraireJourDto)
+  horaires?: HoraireJourDto[];
 }
 
-/** Zone livrée et ses frais. */
-export class ZoneLivraisonDto {
-  /**
-   * Commune, quartier ou ville livrée.
-   * @example "Cocody"
-   */
-  @Nettoyer()
-  @IsString({ message: 'Le nom de la zone de livraison doit être un texte.' })
-  @IsNotEmpty({ message: 'Chaque zone de livraison doit avoir un nom.' })
-  @MaxLength(80, { message: 'Un nom de zone de livraison dépasse 80 caractères.' })
-  destination: string;
+/** Horaires d'un jour. */
+export class HoraireJourDto {
+  @IsIn(JOURS, { message: `Le jour doit être l'un de : ${JOURS.join(', ')}.` })
+  jour: Jour;
 
-  /**
-   * Frais de livraison en francs CFA (0 pour une livraison offerte).
-   * @example 2000
-   */
-  @IsInt({ message: 'Les frais de livraison doivent être un montant entier en francs CFA.' })
-  @Min(0, { message: 'Les frais de livraison ne peuvent pas être négatifs.' })
-  @Max(1_000_000, { message: 'Les frais de livraison dépassent 1 000 000 F CFA.' })
-  frais: number;
+  @IsBoolean({ message: "L'ouverture d'un jour doit être vrai ou faux." })
+  ouvert: boolean;
+
+  /** Heure d'ouverture, `HH:MM` sur 24 heures. @example "09:00" */
+  @IsOptional()
+  @Matches(MOTIF_HEURE, {
+    message: "Une heure d'ouverture n'est pas au format HH:MM (ex. 09:00).",
+  })
+  ouverture: string | null;
+
+  /** Heure de fermeture, `HH:MM` sur 24 heures. @example "19:00" */
+  @IsOptional()
+  @Matches(MOTIF_HEURE, {
+    message: "Une heure de fermeture n'est pas au format HH:MM (ex. 19:00).",
+  })
+  fermeture: string | null;
 }
 
 export class TexteAlternatifDto {

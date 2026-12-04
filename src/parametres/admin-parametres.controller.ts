@@ -13,8 +13,14 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import { AdminOnly } from '../auth/decorateurs.js';
-import { type EmplacementImage, TAILLE_MAX_IMAGE } from './constantes.js';
+import { AdminOnly, ExigePermission } from '../auth/decorateurs.js';
+import { type ContexteJournal, Journaliser } from '../journal/journaliser.js';
+import { sectionsParametres } from '../journal/regles.js';
+import {
+  type EmplacementImage,
+  LIBELLES_EMPLACEMENTS,
+  TAILLE_MAX_IMAGE,
+} from './constantes.js';
 import {
   ModifierParametresDto,
   TexteAlternatifDto,
@@ -24,15 +30,31 @@ import { EmplacementPipe } from './emplacement.pipe.js';
 import { FiltreEnvoiImage } from './filtre-envoi-image.js';
 import { type FichierRecu, ParametresService } from './parametres.service.js';
 
+/** Image visée, nommée pour le journal (« Le logo »). */
+const imageVisee = ({ params }: ContexteJournal) => {
+  const libelle =
+    LIBELLES_EMPLACEMENTS[params.emplacement as EmplacementImage] ??
+    params.emplacement;
+  return {
+    type: 'parametres' as const,
+    id: params.emplacement,
+    libelle: libelle.charAt(0).toUpperCase() + libelle.slice(1),
+  };
+};
+
 @ApiTags('Paramètres (admin)')
 @ApiCookieAuth('admin')
 @AdminOnly()
+@ExigePermission('parametres.modifier')
 @Controller('admin/parametres')
 export class AdminParametresController {
   constructor(private readonly parametres: ParametresService) {}
 
-  /** Modifie le nom de la boutique, le menu et les textes du hero (seuls les champs envoyés changent). */
+  /** Modifie les paramètres : identité, menu, hero, livraison, localisation, contact, horaires (seuls les champs envoyés changent). */
   @Patch()
+  @Journaliser('parametres.modifies', {
+    detail: ({ corps }) => sectionsParametres(corps),
+  })
   modifier(
     @Body() donnees: ModifierParametresDto,
   ): Promise<ParametresPublicsDto> {
@@ -41,6 +63,7 @@ export class AdminParametresController {
 
   /** Remplace l'image d'un emplacement (JPEG, PNG ou WebP, 5 Mo maximum). */
   @Put('images/:emplacement')
+  @Journaliser('parametres.image.enregistree', { cible: imageVisee })
   @UseFilters(FiltreEnvoiImage)
   @UseInterceptors(
     FileInterceptor('image', {
@@ -73,6 +96,7 @@ export class AdminParametresController {
 
   /** Change la description d'une image déjà envoyée, sans la renvoyer. */
   @Patch('images/:emplacement')
+  @Journaliser('parametres.image.decrite', { cible: imageVisee })
   modifierTexteAlternatif(
     @Param('emplacement', EmplacementPipe) emplacement: EmplacementImage,
     @Body() { texteAlternatif }: TexteAlternatifDto,
@@ -85,6 +109,7 @@ export class AdminParametresController {
 
   /** Retire l'image d'un emplacement. */
   @Delete('images/:emplacement')
+  @Journaliser('parametres.image.retiree', { cible: imageVisee })
   @HttpCode(HttpStatus.NO_CONTENT)
   supprimerImage(
     @Param('emplacement', EmplacementPipe) emplacement: EmplacementImage,

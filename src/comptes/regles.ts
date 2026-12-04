@@ -3,7 +3,7 @@
  */
 
 /** Échappe les jokers de LIKE pour chercher le texte tel quel. */
-const echapperLike = (texte: string) => texte.replace(/[\\%_]/g, '\\$&');
+export const echapperLike = (texte: string) => texte.replace(/[\\%_]/g, '\\$&');
 
 export type MotifsRecherche = {
   /** Motif LIKE pour le nom, le prénom et l'e-mail (la collation ignore accents et majuscules). */

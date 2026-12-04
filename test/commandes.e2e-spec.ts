@@ -6,13 +6,17 @@ import { AppModule } from './../src/app.module.js';
 import { Utilisateur } from './../src/auth/entites/utilisateur.entity.js';
 import { Categorie } from './../src/boutique/entites/categorie.entity.js';
 import { Declinaison } from './../src/boutique/entites/declinaison.entity.js';
+import { PhotoProduit } from './../src/boutique/entites/photo-produit.entity.js';
 import { Produit } from './../src/boutique/entites/produit.entity.js';
 import { Commande } from './../src/commandes/entites/commande.entity.js';
+import { CompteurCommandes } from './../src/commandes/entites/compteur-commandes.entity.js';
+import { jourReference } from './../src/commandes/regles.js';
 import { configurerApplication } from './../src/configurer-application.js';
 import { Parametres } from './../src/parametres/entites/parametres.entity.js';
 
 // Travaille sur la vraie base : la catégorie, les produits, les deux comptes « e2e-commandes-… » et
-// leurs commandes sont supprimés à la fin, et les réglages de livraison remis comme avant.
+// leurs commandes sont supprimés à la fin ; les réglages de livraison et le compteur des références
+// du jour sont remis comme avant.
 describe('Commandes (e2e)', () => {
   let app: NestExpressApplication;
   let base: DataSource;
@@ -21,13 +25,17 @@ describe('Commandes (e2e)', () => {
   let yao: ReturnType<typeof request.agent>;
   let livraisonOrigine: Pick<
     Parametres,
-    'zonesLivraison' | 'retraitActif' | 'adresseRetrait'
+    'livraisonActive' | 'retraitActif' | 'adresseRetrait'
   >;
   const suffixe = Date.now().toString(36);
   const categorieId = `e2e-commandes-${suffixe}`;
   const collier = `e2e-collier-${suffixe}`;
   const bague = `e2e-bague-${suffixe}`;
   const t52 = `t52${suffixe}`.slice(0, 16);
+  let photoCollier: string;
+  // Compteur des références du jour, remis comme avant à la fin (`null` : pas encore de commande).
+  const jour = jourReference(new Date());
+  let compteurOrigine: number | null;
 
   const stockCollier = async () =>
     (await base.getRepository(Produit).findOneByOrFail({ id: collier })).stock;
@@ -42,22 +50,22 @@ describe('Commandes (e2e)', () => {
     configurerApplication(app);
     await app.init();
     base = app.get(DataSource);
+    compteurOrigine =
+      (await base.getRepository(CompteurCommandes).findOneBy({ jour }))
+        ?.dernier ?? null;
 
     const parametres = await base
       .getRepository(Parametres)
       .findOneByOrFail({ id: 1 });
     livraisonOrigine = {
-      zonesLivraison: parametres.zonesLivraison,
+      livraisonActive: parametres.livraisonActive,
       retraitActif: parametres.retraitActif,
       adresseRetrait: parametres.adresseRetrait,
     };
     await base.getRepository(Parametres).update(
       { id: 1 },
       {
-        zonesLivraison: [
-          { destination: 'Cocody', frais: 2000 },
-          { destination: 'Bouaké', frais: 5000 },
-        ],
+        livraisonActive: true,
         retraitActif: true,
         adresseRetrait: 'Riviera 2, rue des Jardins',
       },
@@ -100,6 +108,19 @@ describe('Commandes (e2e)', () => {
     await base
       .getRepository(Declinaison)
       .insert({ id: t52, produitId: bague, nom: 'T52', stock: 1, position: 0 });
+    // Deux photos pour le collier (supprimées avec lui) : l'admin montre celle en position 0.
+    const photo = {
+      produitId: collier,
+      typeMime: 'image/png',
+      donnees: Buffer.from('e2e'),
+      taille: 3,
+      largeur: 1,
+      hauteur: 1,
+    };
+    const photos = base.getRepository(PhotoProduit);
+    await photos.insert({ ...photo, position: 1 });
+    photoCollier = (await photos.save(photos.create({ ...photo, position: 0 })))
+      .id;
 
     const inscrire = async (prenom: string, telephone?: string) => {
       const agent = request.agent(app.getHttpServer());
@@ -141,6 +162,13 @@ describe('Commandes (e2e)', () => {
     await base.getRepository(Produit).delete({ categorieId });
     await base.getRepository(Categorie).delete({ id: categorieId });
     await base.getRepository(Parametres).update({ id: 1 }, livraisonOrigine);
+    if (compteurOrigine === null) {
+      await base.getRepository(CompteurCommandes).delete({ jour });
+    } else {
+      await base
+        .getRepository(CompteurCommandes)
+        .update({ jour }, { dernier: compteurOrigine });
+    }
     await admin.post('/api/admin/auth/sign-out');
     await app.close();
   });
@@ -153,9 +181,11 @@ describe('Commandes (e2e)', () => {
     mode: 'livraison',
     destination: 'Cocody',
     adresse: 'Angré 7e tranche, près de la pharmacie',
+    position: { latitude: 5.3999991, longitude: -3.9876543, precision: 18.4 },
     telephone: '+225 07 11 22 33 44',
     modePaiement: 'especes',
-    totalAttendu: 2 * 30_000 + 45_000 + 2000,
+    // Frais de livraison fixés plus tard par la boutique : le client valide ses articles seuls.
+    totalAttendu: 2 * 30_000 + 45_000,
     note: '  Paquet cadeau  ',
   };
   let idCommande: string;
@@ -174,7 +204,9 @@ describe('Commandes (e2e)', () => {
       .post('/api/commandes')
       .send({ ...commande, totalAttendu: 100 })
       .expect(409);
-    expect(body.message).toMatch(/^Le total de votre commande est maintenant de /);
+    expect(body.message).toMatch(
+      /^Le total de votre commande est maintenant de /,
+    );
     expect(await stockCollier()).toBe(5);
   });
 
@@ -187,11 +219,22 @@ describe('Commandes (e2e)', () => {
           { produitId: collier, quantite: 6 },
           { produitId: bague, quantite: 1 },
         ],
-        destination: 'Paris',
+        destination: ' ',
+        adresse: 'ici',
       })
       .expect(400);
     expect(body.message).toEqual([
-      'La boutique ne livre pas à « Paris » : choisissez parmi Cocody, Bouaké.',
+      'Indiquez la commune ou le quartier de livraison.',
+      "Indiquez l'adresse de livraison ou un repère précis (5 caractères au moins).",
+    ]);
+
+    const { body: position } = await awa
+      .post('/api/commandes')
+      .send({ ...commande, position: { latitude: 91, longitude: 'ouest' } })
+      .expect(400);
+    expect(position.message).toEqual([
+      'La latitude doit être un nombre compris entre -90 et 90.',
+      'La longitude doit être un nombre compris entre -180 et 180.',
     ]);
 
     const { body: lignes } = await awa
@@ -211,18 +254,23 @@ describe('Commandes (e2e)', () => {
   });
 
   it('passe la commande : prix figés, stock retiré, téléphone gardé dans le compte', async () => {
-    const { body } = await awa.post('/api/commandes').send(commande).expect(201);
+    const { body } = await awa
+      .post('/api/commandes')
+      .send(commande)
+      .expect(201);
     idCommande = body.id;
     reference = body.reference;
+    expect(reference).toMatch(new RegExp(String.raw`^CMD-${jour}-\d{3,}$`));
     expect(body).toMatchObject({
       statut: 'en_attente',
       sousTotal: 105_000,
-      fraisLivraison: 2000,
-      total: 107_000,
+      fraisLivraison: null,
+      total: 105_000,
       destination: 'Cocody',
+      position: { latitude: 5.399999, longitude: -3.987654, precision: 18 },
       note: 'Paquet cadeau',
       annulable: true,
-      contact: { prenom: 'Awa', telephone: '+225 07 11 22 33 44' },
+      contact: { prenom: 'Awa', telephone: '07 11 22 33 44' },
     });
     expect(body.lignes[1]).toEqual({
       produitId: bague,
@@ -234,7 +282,7 @@ describe('Commandes (e2e)', () => {
     });
     expect(await stockCollier()).toBe(3);
     const { body: profil } = await awa.get('/api/me').expect(200);
-    expect(profil.telephone).toBe('+225 07 11 22 33 44');
+    expect(profil.telephone).toBe('07 11 22 33 44');
   });
 
   it('ne montre une commande qu’à son client', async () => {
@@ -243,7 +291,10 @@ describe('Commandes (e2e)', () => {
     await awa.get(`/api/me/commandes/${idCommande}`).expect(200);
 
     await yao.get(`/api/me/commandes/${idCommande}`).expect(404);
-    await yao.post(`/api/me/commandes/${idCommande}/annuler`).send({}).expect(404);
+    await yao
+      .post(`/api/me/commandes/${idCommande}/annuler`)
+      .send({})
+      .expect(404);
     await awa.get('/api/me/commandes/pas-un-uuid').expect(404);
     expect((await yao.get('/api/me/commandes').expect(200)).body).toEqual([]);
   });
@@ -257,7 +308,59 @@ describe('Commandes (e2e)', () => {
     expect(body.elements[0].id).toBe(idCommande);
     expect(body.parStatut.en_attente).toBe(1);
 
+    // État actuel de chaque produit : la bague n'a pas de photo, et masquée elle n'est plus en vente.
+    expect(
+      body.elements[0].lignes.map(
+        (l: { photo: string | null; enVente: boolean }) => [l.photo, l.enVente],
+      ),
+    ).toEqual([
+      [`/boutique/photos/${photoCollier}`, true],
+      [null, true],
+    ]);
+    await base.getRepository(Produit).update({ id: bague }, { masque: true });
+    const { body: detail } = await admin
+      .get(`/api/admin/commandes/${idCommande}`)
+      .expect(200);
+    await base.getRepository(Produit).update({ id: bague }, { masque: false });
+    expect(detail.lignes.map((l: { enVente: boolean }) => l.enVente)).toEqual([
+      true,
+      false,
+    ]);
+
     await awa.get('/api/admin/commandes').expect(401);
+  });
+
+  it('fixe les frais de livraison avant l’expédition et l’encaissement', async () => {
+    const { body: avantFrais } = await admin
+      .post(`/api/admin/commandes/${idCommande}/prete`)
+      .expect(409);
+    expect(avantFrais.message).toBe(
+      `Fixez d'abord les frais de livraison de la commande ${reference} : le client doit connaître son total.`,
+    );
+    await admin
+      .post(`/api/admin/commandes/${idCommande}/encaisser`)
+      .expect(409);
+
+    const { body: invalide } = await admin
+      .post(`/api/admin/commandes/${idCommande}/frais`)
+      .send({ frais: -1 })
+      .expect(400);
+    expect(invalide.message).toEqual([
+      'Les frais de livraison ne peuvent pas être négatifs.',
+    ]);
+    const { body } = await admin
+      .post(`/api/admin/commandes/${idCommande}/frais`)
+      .send({ frais: 2000 })
+      .expect(200);
+    expect(body).toMatchObject({ fraisLivraison: 2000, total: 107_000 });
+    const { body: vue } = await awa
+      .get(`/api/me/commandes/${idCommande}`)
+      .expect(200);
+    expect(vue).toMatchObject({ fraisLivraison: 2000, total: 107_000 });
+    await awa
+      .post(`/api/admin/commandes/${idCommande}/frais`)
+      .send({ frais: 0 })
+      .expect(401);
   });
 
   it('annulée par le client, rend le stock une seule fois', async () => {
@@ -281,6 +384,14 @@ describe('Commandes (e2e)', () => {
       `La commande ${reference} a été annulée : elle ne peut pas être annulée.`,
     );
     expect(await stockCollier()).toBe(5);
+
+    const { body: frais } = await admin
+      .post(`/api/admin/commandes/${idCommande}/frais`)
+      .send({ frais: 1000 })
+      .expect(409);
+    expect(frais.message).toBe(
+      `La commande ${reference} a été annulée : ses frais de livraison ne peuvent plus changer.`,
+    );
   });
 
   it('suit le cycle de la boutique ; les espèces sont encaissées à la remise', async () => {
@@ -295,22 +406,34 @@ describe('Commandes (e2e)', () => {
       })
       .expect(201);
     const id = creee.id as string;
+    // Numéro suivant du jour (aucune autre commande acceptée entre-temps dans ce test).
+    const numero = (ref: string) => Number(ref.split('-')[2]);
+    expect(numero(creee.reference)).toBe(numero(reference) + 1);
     expect(creee).toMatchObject({
       mode: 'retrait',
       destination: null,
       adresse: 'Riviera 2, rue des Jardins',
+      fraisLivraison: 0,
+      position: null,
     });
+    await admin
+      .post(`/api/admin/commandes/${id}/frais`)
+      .send({ frais: 1000 })
+      .expect(409);
 
-    await admin.post(`/api/admin/commandes/${id}/accepter`).expect(200);
+    await admin.post(`/api/admin/commandes/${id}/remise`).expect(409);
+    await admin.post(`/api/admin/commandes/${id}/prete`).expect(200);
     const { body: tropTard } = await yao
       .post(`/api/me/commandes/${id}/annuler`)
       .send({})
       .expect(409);
     expect(tropTard.message).toBe(
-      `La commande ${creee.reference} est déjà en préparation : contactez la boutique pour l'annuler.`,
+      `La commande ${creee.reference} est déjà expédiée ou prête au retrait : elle ne peut pas être annulée.`,
     );
-    await admin.post(`/api/admin/commandes/${id}/remise`).expect(409);
-    await admin.post(`/api/admin/commandes/${id}/prete`).expect(200);
+    await admin
+      .post(`/api/admin/commandes/${id}/annuler`)
+      .send({ motif: 'Trop tard' })
+      .expect(409);
     const { body: remise } = await admin
       .post(`/api/admin/commandes/${id}/remise`)
       .expect(200);

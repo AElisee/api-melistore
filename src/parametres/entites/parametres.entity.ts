@@ -5,8 +5,8 @@ import {
   UpdateDateColumn,
   VersionColumn,
 } from 'typeorm';
-import type { ZoneLivraison } from '../../commandes/regles.js';
 import type { Page } from '../constantes.js';
+import type { HoraireJour, ReseauxSociaux } from '../regles.js';
 
 export type ElementMenu = {
   page: Page;
@@ -44,9 +44,12 @@ export class Parametres {
   @Column({ type: 'varchar', length: 20 })
   heroBoutonPage: Page;
 
-  /** Zones livrées et leurs frais (francs CFA), dans l'ordre affiché ; `null` = jamais réglées (aucune). */
-  @Column({ type: 'simple-json', nullable: true })
-  zonesLivraison: ZoneLivraison[] | null;
+  /**
+   * Livraison à domicile proposée : le client indique où il se trouve à la commande, et la boutique
+   * fixe les frais en la confirmant.
+   */
+  @Column({ default: true })
+  livraisonActive: boolean;
 
   /** Le client peut retirer sa commande à la boutique, sans frais. */
   @Column({ default: true })
@@ -55,6 +58,46 @@ export class Parametres {
   /** Adresse du retrait, affichée à la commande ; `null` = communiquée à la confirmation. */
   @Column({ type: 'varchar', length: 200, nullable: true })
   adresseRetrait: string | null;
+
+  /** Localisation de la boutique : rue ou quartier ; `null` = non renseignée. */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  adresseBoutique: string | null;
+
+  @Column({ type: 'varchar', length: 80, nullable: true })
+  villeBoutique: string | null;
+
+  @Column({ type: 'varchar', length: 80, nullable: true })
+  paysBoutique: string | null;
+
+  /** Repère pour trouver la boutique (« face à la pharmacie… »). */
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  indicationsBoutique: string | null;
+
+  /** Lien vers la boutique sur une carte (Google Maps…), en `https://`. */
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  lienCarte: string | null;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  telephoneContact: string | null;
+
+  /** Ligne fixe de la boutique. */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  telephoneFixeContact: string | null;
+
+  /** Numéro WhatsApp, au format international de préférence (+225…). */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  whatsappContact: string | null;
+
+  @Column({ type: 'varchar', length: 254, nullable: true })
+  emailContact: string | null;
+
+  /** Liens des réseaux renseignés ; `null` = jamais réglés (aucun). */
+  @Column({ type: 'simple-json', nullable: true })
+  reseauxSociaux: ReseauxSociaux | null;
+
+  /** Les sept jours, du lundi au dimanche ; `null` = jamais réglés (tous fermés). */
+  @Column({ type: 'simple-json', nullable: true })
+  horaires: HoraireJour[] | null;
 
   /** Incrémentée à chaque modification : refuse un enregistrement fait sur une version périmée. */
   @VersionColumn()

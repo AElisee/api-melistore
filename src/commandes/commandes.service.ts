@@ -2,7 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
-  InternalServerErrorException,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -12,13 +11,17 @@ import {
   Brackets,
   DataSource,
   type EntityManager,
+  type FindOptionsWhere,
   In,
+  IsNull,
   Not,
   Repository,
 } from 'typeorm';
 import { Utilisateur } from '../auth/entites/utilisateur.entity.js';
 import { Declinaison } from '../boutique/entites/declinaison.entity.js';
+import { PhotoProduit } from '../boutique/entites/photo-produit.entity.js';
 import { Produit } from '../boutique/entites/produit.entity.js';
+import { urlPhoto } from '../boutique/produits.service.js';
 import { motifsRecherche } from '../comptes/regles.js';
 import { Parametres } from '../parametres/entites/parametres.entity.js';
 import {
@@ -37,16 +40,20 @@ import type {
   CommandeClientDto,
   CommandesRequeteDto,
   CreerCommandeDto,
+  FraisLivraisonDto,
   PageCommandesDto,
 } from './dto/commandes.dto.js';
 import { Commande } from './entites/commande.entity.js';
+import { CompteurCommandes } from './entites/compteur-commandes.entity.js';
 import {
   conflitStatut,
   erreursLignesEnDouble,
   type LigneCommande,
   messageTotalChange,
-  nouvelleReference,
+  jourReference,
+  referenceCommande,
   type ProduitCommandable,
+  refusFrais,
   resoudreLignes,
   resoudreRemise,
   sousTotal,
@@ -65,6 +72,7 @@ const versDto = (c: Commande) => ({
   mode: c.mode,
   destination: c.destination,
   adresse: c.adresse,
+  position: c.position,
   modePaiement: c.modePaiement,
   payee: c.payee,
   contact: {
@@ -86,8 +94,21 @@ const versDtoClient = (c: Commande): CommandeClientDto => ({
   annulable: ANNULABLES_CLIENT.includes(c.statut),
 });
 
-const versDtoAdmin = (c: Commande): CommandeAdminDto => ({
+/**
+ * `photos` : première photo de chaque produit ; `enVente` : produits qui existent encore et ne
+ * sont pas masqués (leur fiche s'ouvre dans la boutique).
+ */
+const versDtoAdmin = (
+  c: Commande,
+  photos: Map<string, string>,
+  enVente: Set<string>,
+): CommandeAdminDto => ({
   ...versDto(c),
+  lignes: c.lignes.map((l) => ({
+    ...l,
+    photo: photos.get(l.produitId) ?? null,
+    enVente: enVente.has(l.produitId),
+  })),
   utilisateurId: c.utilisateurId,
   payeeLe: c.payeeLe,
 });
@@ -135,6 +156,8 @@ export class CommandesService {
     private readonly commandes: Repository<Commande>,
     @InjectRepository(Parametres)
     private readonly parametres: Repository<Parametres>,
+    @InjectRepository(PhotoProduit)
+    private readonly photos: Repository<PhotoProduit>,
   ) {}
 
   // ───────────── Client ─────────────
@@ -148,7 +171,7 @@ export class CommandesService {
     });
     const remise = resoudreRemise(
       {
-        zones: parametres.zonesLivraison ?? [],
+        livraisonActive: parametres.livraisonActive,
         retraitActif: parametres.retraitActif,
         adresseRetrait: parametres.adresseRetrait,
       },
@@ -198,7 +221,8 @@ export class CommandesService {
         }
         const { lignes } = resolues;
         const montantArticles = sousTotal(lignes);
-        const total = montantArticles + remise.fraisLivraison;
+        // Frais d'une livraison à confirmer : le client valide le montant de ses articles seuls.
+        const total = montantArticles + (remise.fraisLivraison ?? 0);
         if (total !== dto.totalAttendu) {
           throw new ConflictException(
             messageTotalChange(total, dto.totalAttendu),
@@ -216,7 +240,7 @@ export class CommandesService {
         }
         const commande = await manager.save(
           manager.create(Commande, {
-            reference: await referenceUnique(manager),
+            reference: await prochaineReference(manager),
             utilisateurId,
             statut: 'en_attente',
             lignes,
@@ -226,6 +250,7 @@ export class CommandesService {
             mode: dto.mode,
             destination: remise.destination,
             adresse: remise.adresse,
+            position: remise.position,
             modePaiement: dto.modePaiement,
             payee: false,
             payeeLe: null,
@@ -345,7 +370,7 @@ export class CommandesService {
     >;
     for (const { statut: s, n } of compteurs) parStatut[s] = Number(n);
     return {
-      elements: commandes.map(versDtoAdmin),
+      elements: await this.versDtosAdmin(commandes),
       total,
       page,
       parPage,
@@ -354,33 +379,58 @@ export class CommandesService {
   }
 
   async lire(id: string): Promise<CommandeAdminDto> {
-    return versDtoAdmin(await this.charger(id));
+    return this.versDtoAdminSeule(await this.charger(id));
   }
 
-  async accepter(id: string): Promise<CommandeAdminDto> {
-    return versDtoAdmin(
-      await this.changerStatut(id, ['en_attente'], 'acceptée', {
-        statut: 'en_preparation',
-      }),
-    );
-  }
-
+  /** Une livraison ne part qu'une fois ses frais fixés (le client doit connaître son total). */
   async marquerPrete(id: string): Promise<CommandeAdminDto> {
-    return versDtoAdmin(
+    return this.versDtoAdminSeule(
       await this.changerStatut(
         id,
-        ['en_preparation'],
+        ['en_attente'],
         'marquée expédiée ou prête au retrait',
         { statut: 'prete' },
+        { fraisLivraison: Not(IsNull()) },
       ),
     );
+  }
+
+  /**
+   * Fixe (ou corrige) les frais d'une livraison en attente, selon l'endroit indiqué par le client ;
+   * le total suit. Refusé (409) pour un retrait, une commande déjà expédiée ou déjà payée.
+   */
+  async fixerFrais(
+    id: string,
+    { frais }: FraisLivraisonDto,
+  ): Promise<CommandeAdminDto> {
+    const commande = await this.charger(id);
+    const refus = refusFrais(commande);
+    if (refus) throw new ConflictException(refus);
+    // Mise à jour conditionnelle : la commande n'a pas avancé ni été payée depuis la lecture.
+    const { affected } = await this.commandes.update(
+      {
+        id,
+        mode: 'livraison',
+        statut: 'en_attente',
+        payee: false,
+      },
+      { fraisLivraison: frais, total: commande.sousTotal + frais },
+    );
+    const actuelle = await this.charger(id);
+    if (!affected) {
+      throw new ConflictException(
+        refusFrais(actuelle) ??
+          `La commande ${actuelle.reference} a changé entre-temps : rechargez-la puis réessayez.`,
+      );
+    }
+    return this.versDtoAdminSeule(actuelle);
   }
 
   /** La remise vaut encaissement pour un paiement en espèces ; un Mobile Money non reçu reste à encaisser. */
   async marquerRemise(id: string): Promise<CommandeAdminDto> {
     const commande = await this.charger(id);
     const especes = commande.modePaiement === 'especes' && !commande.payee;
-    return versDtoAdmin(
+    return this.versDtoAdminSeule(
       await this.changerStatut(id, ['prete'], 'marquée livrée ou retirée', {
         statut: 'livree',
         ...(especes && { payee: true, payeeLe: new Date() }),
@@ -390,8 +440,14 @@ export class CommandesService {
 
   async encaisser(id: string): Promise<CommandeAdminDto> {
     if (!isUUID(id)) throw commandeIntrouvable();
+    // Frais à confirmer : le montant à encaisser n'est pas encore connu.
     const { affected } = await this.commandes.update(
-      { id, payee: false, statut: Not('annulee') },
+      {
+        id,
+        payee: false,
+        statut: Not('annulee'),
+        fraisLivraison: Not(IsNull()),
+      },
       { payee: true, payeeLe: new Date() },
     );
     const actuelle = await this.charger(id);
@@ -399,20 +455,22 @@ export class CommandesService {
       throw new ConflictException(
         actuelle.statut === 'annulee'
           ? `La commande ${actuelle.reference} a été annulée : elle ne peut pas être encaissée.`
-          : `La commande ${actuelle.reference} est déjà marquée payée` +
+          : actuelle.payee
+            ? `La commande ${actuelle.reference} est déjà marquée payée` +
               (actuelle.payeeLe
                 ? ` (le ${actuelle.payeeLe.toLocaleDateString('fr-FR')}).`
-                : '.'),
+                : '.')
+            : `Fixez d'abord les frais de livraison de la commande ${actuelle.reference} : le montant à encaisser n'est pas encore connu.`,
       );
     }
-    return versDtoAdmin(actuelle);
+    return this.versDtoAdminSeule(actuelle);
   }
 
   async annulerParBoutique(
     id: string,
     { motif }: AnnulationBoutiqueDto,
   ): Promise<CommandeAdminDto> {
-    return versDtoAdmin(
+    return this.versDtoAdminSeule(
       await this.annuler(
         { id },
         ANNULABLES_BOUTIQUE,
@@ -421,6 +479,42 @@ export class CommandesService {
         commandeIntrouvable,
       ),
     );
+  }
+
+  /**
+   * Commandes vues par l'admin, avec l'état actuel de chaque produit : première photo et mise en
+   * vente (deux requêtes pour toute la page).
+   */
+  private async versDtosAdmin(commandes: Commande[]) {
+    const ids = [
+      ...new Set(commandes.flatMap((c) => c.lignes.map((l) => l.produitId))),
+    ];
+    const photos = new Map<string, string>();
+    const enVente = new Set<string>();
+    if (ids.length) {
+      const [trouvees, visibles] = await Promise.all([
+        this.photos.find({
+          select: { id: true, produitId: true },
+          where: { produitId: In(ids) },
+          order: { position: 'ASC' },
+        }),
+        this.base.getRepository(Produit).find({
+          select: { id: true },
+          where: { id: In(ids), masque: false },
+        }),
+      ]);
+      for (const p of visibles) enVente.add(p.id);
+      for (const ph of trouvees) {
+        if (!photos.has(ph.produitId))
+          photos.set(ph.produitId, urlPhoto(ph.id));
+      }
+    }
+    return commandes.map((c) => versDtoAdmin(c, photos, enVente));
+  }
+
+  private async versDtoAdminSeule(c: Commande) {
+    const [dto] = await this.versDtosAdmin([c]);
+    return dto;
   }
 
   private async charger(id: string) {
@@ -438,16 +532,19 @@ export class CommandesService {
     depuis: Statut[],
     action: string,
     changements: Partial<Pick<Commande, 'statut' | 'payee' | 'payeeLe'>>,
+    conditions: FindOptionsWhere<Commande> = {},
   ) {
     if (!isUUID(id)) throw commandeIntrouvable();
     const { affected } = await this.commandes.update(
-      { id, statut: In(depuis) },
+      { ...conditions, id, statut: In(depuis) },
       { ...changements, traiteeLe: new Date() },
     );
     const actuelle = await this.charger(id);
     if (!affected) {
       throw new ConflictException(
-        conflitStatut(actuelle.reference, actuelle.statut, action),
+        depuis.includes(actuelle.statut) && actuelle.fraisLivraison === null
+          ? `Fixez d'abord les frais de livraison de la commande ${actuelle.reference} : le client doit connaître son total.`
+          : conflitStatut(actuelle.reference, actuelle.statut, action),
       );
     }
     return actuelle;
@@ -475,9 +572,7 @@ export class CommandesService {
         if (!commande) throw introuvable();
         if (!depuis.includes(commande.statut)) {
           throw new ConflictException(
-            annuleePar === 'client' && commande.statut === 'en_preparation'
-              ? `La commande ${commande.reference} est déjà en préparation : contactez la boutique pour l'annuler.`
-              : conflitStatut(commande.reference, commande.statut, 'annulée'),
+            conflitStatut(commande.reference, commande.statut, 'annulée'),
           );
         }
         await manager.update(
@@ -583,12 +678,19 @@ const deplacerStock = async (
 };
 
 /** Référence unique : 32⁶ combinaisons, une collision est improbable mais vérifiée. */
-const referenceUnique = async (manager: EntityManager) => {
-  for (let essai = 0; essai < 5; essai++) {
-    const reference = nouvelleReference();
-    if (!(await manager.existsBy(Commande, { reference }))) return reference;
-  }
-  throw new InternalServerErrorException(
-    'Impossible de générer une référence de commande : réessayez.',
+/**
+ * « CMD-271126-001 » : numéro suivant du jour. Le compteur du jour reste verrouillé jusqu'à la
+ * fin de la transaction : une commande simultanée attend son tour, et un refus rend le numéro.
+ */
+const prochaineReference = async (manager: EntityManager) => {
+  const jour = jourReference(new Date());
+  await manager.query(
+    'INSERT INTO compteurs_commandes (jour, dernier) VALUES (?, 1) ' +
+      'ON DUPLICATE KEY UPDATE dernier = dernier + 1',
+    [jour],
   );
+  const { dernier } = await manager.findOneByOrFail(CompteurCommandes, {
+    jour,
+  });
+  return referenceCommande(jour, dernier);
 };

@@ -1,9 +1,10 @@
 import {
   conflitStatut,
   erreursLignesEnDouble,
-  erreursZones,
-  nouvelleReference,
+  jourReference,
+  referenceCommande,
   type ProduitCommandable,
+  refusFrais,
   resoudreLignes,
   resoudreRemise,
   sousTotal,
@@ -37,10 +38,12 @@ const masque: ProduitCommandable = {
 const catalogue = new Map([bague, collier, masque].map((p) => [p.id, p]));
 
 describe('règles des commandes', () => {
-  it('génère une référence sans caractères ambigus', () => {
-    for (let i = 0; i < 50; i++) {
-      expect(nouvelleReference()).toMatch(/^CMD-[A-HJ-NP-Z2-9]{6}$/);
-    }
+  it('numérote les références par jour, à l’heure de la boutique', () => {
+    expect(jourReference(new Date('2026-11-27T12:00:00Z'))).toBe('271126');
+    expect(jourReference(new Date('2026-01-05T23:59:59Z'))).toBe('050126');
+    expect(referenceCommande('271126', 1)).toBe('CMD-271126-001');
+    expect(referenceCommande('271126', 42)).toBe('CMD-271126-042');
+    expect(referenceCommande('271126', 1234)).toBe('CMD-271126-1234');
   });
 
   it('refuse le même article sur deux lignes', () => {
@@ -108,7 +111,7 @@ describe('règles des commandes', () => {
     ]);
   });
 
-  it("ne révèle pas le stock exact au-delà de 10", () => {
+  it('ne révèle pas le stock exact au-delà de 10', () => {
     const resultat = resoudreLignes(
       [{ produitId: collier.id, quantite: 26 }],
       catalogue,
@@ -120,26 +123,36 @@ describe('règles des commandes', () => {
 
   describe('remise', () => {
     const offre = {
-      zones: [
-        { destination: 'Cocody', frais: 2000 },
-        { destination: 'Bouaké', frais: 5000 },
-      ],
+      livraisonActive: true,
       retraitActif: true,
       adresseRetrait: 'Riviera 2, rue des Jardins',
     };
 
-    it('tire les frais des paramètres', () => {
+    it("garde l'endroit indiqué par le client et laisse les frais à confirmer", () => {
       expect(
         resoudreRemise(offre, {
           mode: 'livraison',
           destination: 'Bouaké',
           adresse: 'Quartier Commerce',
+          position: {
+            latitude: 7.6900123456,
+            longitude: -5.03,
+            precision: 12.6,
+          },
         }),
       ).toEqual({
-        fraisLivraison: 5000,
+        fraisLivraison: null,
         destination: 'Bouaké',
         adresse: 'Quartier Commerce',
+        position: { latitude: 7.690012, longitude: -5.03, precision: 13 },
       });
+      expect(
+        resoudreRemise(offre, {
+          mode: 'livraison',
+          destination: 'Cocody',
+          adresse: 'Angré, près de la pharmacie',
+        }),
+      ).toMatchObject({ fraisLivraison: null, position: null });
     });
 
     it("fige l'adresse du retrait sur la commande", () => {
@@ -147,24 +160,37 @@ describe('règles des commandes', () => {
         fraisLivraison: 0,
         destination: null,
         adresse: 'Riviera 2, rue des Jardins',
+        position: null,
       });
       expect(
         resoudreRemise({ ...offre, adresseRetrait: null }, { mode: 'retrait' }),
-      ).toEqual({ fraisLivraison: 0, destination: null, adresse: null });
+      ).toEqual({
+        fraisLivraison: 0,
+        destination: null,
+        adresse: null,
+        position: null,
+      });
     });
 
-    it('refuse une zone inconnue et une adresse trop courte', () => {
+    it('refuse une livraison sans commune ni adresse précise', () => {
       expect(
-        resoudreRemise(offre, {
-          mode: 'livraison',
-          destination: 'Paris',
-          adresse: 'ici',
-        }),
+        resoudreRemise(offre, { mode: 'livraison', adresse: 'ici' }),
       ).toEqual({
         erreurs: [
-          'La boutique ne livre pas à « Paris » : choisissez parmi Cocody, Bouaké.',
+          'Indiquez la commune ou le quartier de livraison.',
           "Indiquez l'adresse de livraison ou un repère précis (5 caractères au moins).",
         ],
+      });
+    });
+
+    it('refuse une position pour un retrait', () => {
+      expect(
+        resoudreRemise(offre, {
+          mode: 'retrait',
+          position: { latitude: 5.3, longitude: -4, precision: null },
+        }),
+      ).toEqual({
+        erreurs: ['Pas de position de livraison pour un retrait en boutique.'],
       });
     });
 
@@ -178,12 +204,16 @@ describe('règles des commandes', () => {
       });
       expect(
         resoudreRemise(
-          { zones: [], retraitActif: true, adresseRetrait: null },
-          { mode: 'livraison', adresse: 'Rue des Jardins' },
+          { ...offre, livraisonActive: false },
+          {
+            mode: 'livraison',
+            destination: 'Cocody',
+            adresse: 'Rue des Jardins',
+          },
         ),
       ).toEqual({
         erreurs: [
-          'La boutique ne livre pas encore : choisissez le retrait en boutique.',
+          'La boutique ne livre pas : choisissez le retrait en boutique.',
         ],
       });
     });
@@ -195,15 +225,22 @@ describe('règles des commandes', () => {
     );
   });
 
-  it('refuse deux zones de livraison au même nom', () => {
-    expect(
-      erreursZones([
-        { destination: 'Cocody', frais: 0 },
-        { destination: 'cocody', frais: 1000 },
-        { destination: 'Bouaké', frais: 0 },
-      ]),
-    ).toEqual([
-      'Deux zones de livraison portent le même nom : « Cocody » et « cocody ».',
-    ]);
+  it("ne fixe les frais que d'une livraison en attente et non payée", () => {
+    const commande = {
+      reference: 'CMD-031226-001',
+      mode: 'livraison' as const,
+      statut: 'en_attente' as const,
+      payee: false,
+    };
+    expect(refusFrais(commande)).toBeNull();
+    expect(refusFrais({ ...commande, mode: 'retrait' })).toBe(
+      "La commande CMD-031226-001 est à retirer en boutique : elle n'a pas de frais de livraison.",
+    );
+    expect(refusFrais({ ...commande, statut: 'prete' })).toBe(
+      'La commande CMD-031226-001 est déjà expédiée ou prête au retrait : ses frais de livraison ne peuvent plus changer.',
+    );
+    expect(refusFrais({ ...commande, payee: true })).toBe(
+      'La commande CMD-031226-001 est déjà payée : ses frais de livraison ne peuvent plus changer.',
+    );
   });
 });

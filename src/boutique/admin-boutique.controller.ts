@@ -16,7 +16,20 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import { AdminOnly } from '../auth/decorateurs.js';
+import {
+  AdminConnecte,
+  AdminOnly,
+  ExigePermission,
+} from '../auth/decorateurs.js';
+import { Administrateur } from '../auth/entites/administrateur.entity.js';
+import { permissionsEffectives } from '../auth/permissions.js';
+import {
+  type ContexteJournal,
+  Journaliser,
+  nomAvant,
+  texte,
+} from '../journal/journaliser.js';
+import { detailEtatProduit } from '../journal/regles.js';
 import { TAILLE_MAX_IMAGE } from '../parametres/constantes.js';
 import { FiltreEnvoiImage } from '../parametres/filtre-envoi-image.js';
 import { CatalogueService } from './catalogue.service.js';
@@ -37,7 +50,26 @@ import {
   ProduitAdminDto,
   ProduitsAdminRequeteDto,
 } from './dto/produits.dto.js';
+import { Categorie } from './entites/categorie.entity.js';
+import { Collection } from './entites/collection.entity.js';
+import { Produit } from './entites/produit.entity.js';
 import { type FichierRecu, ProduitsService } from './produits.service.js';
+
+/** Collection ou catégorie `:id` : son nouveau nom s'il change, sinon celui lu avant l'action. */
+const elementModifie =
+  (type: 'collection' | 'categorie') =>
+  ({ params, corps, avant }: ContexteJournal) => ({
+    type,
+    id: params.id,
+    libelle: texte(corps?.nom) ?? avant,
+  });
+
+/** Produit renvoyé par l'action. */
+const produitRenvoye = ({ reponse }: ContexteJournal<ProduitAdminDto>) => ({
+  type: 'produit' as const,
+  id: reponse?.id,
+  libelle: reponse?.nom,
+});
 
 /**
  * Gestion du catalogue. Chaque écriture sur les collections ou catégories renvoie toute la
@@ -46,6 +78,7 @@ import { type FichierRecu, ProduitsService } from './produits.service.js';
 @ApiTags('Boutique (admin)')
 @ApiCookieAuth('admin')
 @AdminOnly()
+@ExigePermission('produits.consulter')
 @Controller('admin/boutique')
 export class AdminBoutiqueController {
   constructor(
@@ -58,6 +91,7 @@ export class AdminBoutiqueController {
    * avec le nombre de produits (masqués compris).
    */
   @Get('structure')
+  @ExigePermission('categories.consulter', 'produits.consulter')
   structure(): Promise<StructureAdminDto> {
     return this.catalogue.listerAdmin();
   }
@@ -65,17 +99,28 @@ export class AdminBoutiqueController {
   // ───────────── Collections ─────────────
 
   @Post('collections')
+  @ExigePermission('categories.ajouter')
+  @Journaliser('collection.ajoutee', {
+    cible: ({ corps }) => ({ type: 'collection', libelle: texte(corps?.nom) }),
+  })
   creerCollection(@Body() dto: CreerCollectionDto): Promise<StructureAdminDto> {
     return this.catalogue.creerCollection(dto);
   }
 
   /** Nouvel ordre des collections : tous les identifiants, chacun une fois. */
   @Put('collections/ordre')
+  @ExigePermission('categories.modifier')
+  @Journaliser('collections.ordonnees')
   ordonnerCollections(@Body() { ids }: OrdreDto): Promise<StructureAdminDto> {
     return this.catalogue.ordonnerCollections(ids);
   }
 
   @Patch('collections/:id')
+  @ExigePermission('categories.modifier')
+  @Journaliser('collection.modifiee', {
+    avant: nomAvant(Collection),
+    cible: elementModifie('collection'),
+  })
   modifierCollection(
     @Param('id') id: string,
     @Body() dto: ModifierCollectionDto,
@@ -85,6 +130,11 @@ export class AdminBoutiqueController {
 
   /** Refusé (409) tant que la collection contient des catégories. */
   @Delete('collections/:id')
+  @ExigePermission('categories.supprimer')
+  @Journaliser('collection.supprimee', {
+    avant: nomAvant(Collection),
+    cible: ({ avant }) => ({ type: 'collection', libelle: avant }),
+  })
   supprimerCollection(@Param('id') id: string): Promise<StructureAdminDto> {
     return this.catalogue.supprimerCollection(id);
   }
@@ -93,12 +143,18 @@ export class AdminBoutiqueController {
 
   /** Sans `collectionId` (ou à `null`) : catégorie hors collection. */
   @Post('categories')
+  @ExigePermission('categories.ajouter')
+  @Journaliser('categorie.ajoutee', {
+    cible: ({ corps }) => ({ type: 'categorie', libelle: texte(corps?.nom) }),
+  })
   creerCategorie(@Body() dto: CreerCategorieDto): Promise<StructureAdminDto> {
     return this.catalogue.creerCategorie(dto);
   }
 
   /** Nouvel ordre des catégories d'une collection, ou de celles hors collection (`collectionId: null`). */
   @Put('categories/ordre')
+  @ExigePermission('categories.modifier')
+  @Journaliser('categories.ordonnees')
   ordonnerCategories(
     @Body() { collectionId, ids }: OrdreCategoriesDto,
   ): Promise<StructureAdminDto> {
@@ -107,6 +163,11 @@ export class AdminBoutiqueController {
 
   /** `collectionId: null` sort la catégorie de sa collection. */
   @Patch('categories/:id')
+  @ExigePermission('categories.modifier')
+  @Journaliser('categorie.modifiee', {
+    avant: nomAvant(Categorie),
+    cible: elementModifie('categorie'),
+  })
   modifierCategorie(
     @Param('id') id: string,
     @Body() dto: ModifierCategorieDto,
@@ -116,6 +177,11 @@ export class AdminBoutiqueController {
 
   /** Refusé (409) tant que la catégorie contient des produits, masqués compris. */
   @Delete('categories/:id')
+  @ExigePermission('categories.supprimer')
+  @Journaliser('categorie.supprimee', {
+    avant: nomAvant(Categorie),
+    cible: ({ avant }) => ({ type: 'categorie', libelle: avant }),
+  })
   supprimerCategorie(@Param('id') id: string): Promise<StructureAdminDto> {
     return this.catalogue.supprimerCategorie(id);
   }
@@ -137,12 +203,16 @@ export class AdminBoutiqueController {
 
   /** Crée un produit (sans photo : elles s'ajoutent ensuite, une par une). */
   @Post('produits')
+  @ExigePermission('produits.ajouter')
+  @Journaliser('produit.ajoute', { cible: produitRenvoye })
   creerProduit(@Body() dto: CreerProduitDto): Promise<ProduitAdminDto> {
     return this.produits.creer(dto);
   }
 
   /** Remplace la fiche complète. Refusé (409) si `version` n'est plus celle du produit. */
   @Put('produits/:id')
+  @ExigePermission('produits.modifier')
+  @Journaliser('produit.modifie', { cible: produitRenvoye })
   modifierProduit(
     @Param('id') id: string,
     @Body() dto: ModifierProduitDto,
@@ -152,6 +222,11 @@ export class AdminBoutiqueController {
 
   /** Masque ou affiche, ajoute à l'accueil ou à la page Tendance (ou retire), sans toucher au reste. */
   @Patch('produits/:id')
+  @ExigePermission('produits.modifier')
+  @Journaliser('produit.etat', {
+    cible: produitRenvoye,
+    detail: ({ corps }) => detailEtatProduit(corps),
+  })
   changerEtatProduit(
     @Param('id') id: string,
     @Body() dto: EtatProduitDto,
@@ -159,14 +234,34 @@ export class AdminBoutiqueController {
     return this.produits.changerEtat(id, dto);
   }
 
+  /**
+   * Sans « Produits : supprimer », « Produits : ajouter » ne retire qu'un produit sans photo : celui
+   * d'une création interrompue (aucune photo acceptée).
+   */
   @Delete('produits/:id')
+  @ExigePermission('produits.supprimer', 'produits.ajouter')
+  @Journaliser('produit.supprime', {
+    avant: nomAvant(Produit),
+    cible: ({ avant }) => ({ type: 'produit', libelle: avant }),
+  })
   @HttpCode(HttpStatus.NO_CONTENT)
-  supprimerProduit(@Param('id') id: string): Promise<void> {
-    return this.produits.supprimer(id);
+  supprimerProduit(
+    @AdminConnecte() admin: Administrateur,
+    @Param('id') id: string,
+  ): Promise<void> {
+    return this.produits.supprimer(id, {
+      sansPhotoSeulement:
+        !permissionsEffectives(admin).includes('produits.supprimer'),
+    });
   }
 
-  /** Ajoute une photo (JPEG, PNG ou WebP, 5 Mo maximum ; 4 photos au plus par produit). */
+  /**
+   * Ajoute une photo (JPEG, PNG ou WebP, 5 Mo maximum ; 4 photos au plus par produit). Ouvert aussi
+   * à « Produits : ajouter », car un nouveau produit reçoit ses photos juste après sa création.
+   */
   @Post('produits/:id/photos')
+  @ExigePermission('produits.modifier', 'produits.ajouter')
+  @Journaliser('produit.photo.ajoutee', { cible: produitRenvoye })
   @UseFilters(FiltreEnvoiImage)
   @UseInterceptors(
     FileInterceptor('image', {
@@ -191,6 +286,8 @@ export class AdminBoutiqueController {
 
   /** Nouvel ordre des photos : la première devient le visuel principal. */
   @Put('produits/:id/photos/ordre')
+  @ExigePermission('produits.modifier')
+  @Journaliser('produit.photos.ordonnees', { cible: produitRenvoye })
   ordonnerPhotos(
     @Param('id') id: string,
     @Body() { ids }: OrdreDto,
@@ -199,6 +296,8 @@ export class AdminBoutiqueController {
   }
 
   @Delete('produits/:id/photos/:photoId')
+  @ExigePermission('produits.modifier')
+  @Journaliser('produit.photo.retiree', { cible: produitRenvoye })
   supprimerPhoto(
     @Param('id') id: string,
     @Param('photoId') photoId: string,

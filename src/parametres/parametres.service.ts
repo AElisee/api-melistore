@@ -9,13 +9,14 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { readFile } from 'node:fs/promises';
 import { Repository } from 'typeorm';
-import { erreursZones } from '../commandes/regles.js';
 import { analyserImage } from './analyser-image.js';
 import {
   CHEMINS_PAGES,
   type EmplacementImage,
+  EMPLACEMENTS_PHOTOS_BOUTIQUE,
   LIBELLES_EMPLACEMENTS,
   PAGES,
+  RESEAUX_SOCIAUX,
   TAILLE_MAX_IMAGE,
 } from './constantes.js';
 import type { ModifierParametresDto } from './dto/modifier-parametres.dto.js';
@@ -25,6 +26,12 @@ import type {
 } from './dto/parametres-publics.dto.js';
 import { ImageBoutique } from './entites/image-boutique.entity.js';
 import { Parametres } from './entites/parametres.entity.js';
+import {
+  erreursHoraires,
+  HORAIRES_PAR_DEFAUT,
+  horairesOuDefaut,
+  reseauxRenseignes,
+} from './regles.js';
 
 const ID_PARAMETRES = 1;
 
@@ -39,15 +46,26 @@ const PARAMETRES_PAR_DEFAUT: Omit<Parametres, 'version' | 'misAJourLe'> = {
     { page: 'a-propos', libelle: 'À propos', visible: true },
     { page: 'contact', libelle: 'Contact', visible: true },
   ],
-  heroSurtitre: 'Bijoux faits main',
-  heroTitre: 'Des bijoux faits main, pour *durer*.',
+  heroSurtitre: 'Bijoux sélectionnés',
+  heroTitre: 'Des bijoux choisis pour *durer*.',
   heroTexte:
-    'Des pièces dessinées et façonnées à la main, pensées pour se porter tous les jours et se transmettre.',
+    'Des pièces sélectionnées avec soin, à porter tous les jours et à transmettre.',
   heroBoutonLibelle: 'Découvrir la collection',
   heroBoutonPage: 'boutique',
-  zonesLivraison: [],
+  livraisonActive: true,
   retraitActif: true,
   adresseRetrait: null,
+  adresseBoutique: null,
+  villeBoutique: null,
+  paysBoutique: null,
+  indicationsBoutique: null,
+  lienCarte: null,
+  telephoneContact: null,
+  telephoneFixeContact: null,
+  whatsappContact: null,
+  emailContact: null,
+  reseauxSociaux: {},
+  horaires: HORAIRES_PAR_DEFAUT,
 };
 
 /**
@@ -142,9 +160,28 @@ export class ParametresService implements OnApplicationBootstrap {
         imageDecor: image('hero-decor'),
       },
       livraison: {
-        zones: p.zonesLivraison ?? [],
+        active: p.livraisonActive,
         retrait: { actif: p.retraitActif, adresse: p.adresseRetrait },
       },
+      localisation: {
+        adresse: p.adresseBoutique,
+        ville: p.villeBoutique,
+        pays: p.paysBoutique,
+        indications: p.indicationsBoutique,
+        lienCarte: p.lienCarte,
+      },
+      photosBoutique: EMPLACEMENTS_PHOTOS_BOUTIQUE.map(image),
+      contact: {
+        telephone: p.telephoneContact,
+        telephoneFixe: p.telephoneFixeContact,
+        whatsapp: p.whatsappContact,
+        email: p.emailContact,
+        reseaux: RESEAUX_SOCIAUX.flatMap((reseau) => {
+          const url = p.reseauxSociaux?.[reseau];
+          return url ? [{ reseau, url }] : [];
+        }),
+      },
+      horaires: horairesOuDefaut(p.horaires),
       version: p.version,
       misAJourLe: p.misAJourLe,
     };
@@ -152,13 +189,19 @@ export class ParametresService implements OnApplicationBootstrap {
 
   async modifier({
     version,
-    ...changements
+    reseauxSociaux,
+    ...autres
   }: ModifierParametresDto): Promise<ParametresPublicsDto> {
-    if (changements.menu) this.verifierMenu(changements.menu);
-    if (changements.zonesLivraison) {
-      const erreurs = erreursZones(changements.zonesLivraison);
-      if (erreurs.length > 0) throw new BadRequestException(erreurs);
-    }
+    const changements: Partial<Parametres> = autres;
+    if (reseauxSociaux)
+      changements.reseauxSociaux = reseauxRenseignes(
+        reseauxSociaux as Record<string, unknown>,
+      );
+    if (autres.menu) this.verifierMenu(autres.menu);
+    const erreurs = [
+      ...(autres.horaires ? erreursHoraires(autres.horaires) : []),
+    ];
+    if (erreurs.length > 0) throw new BadRequestException(erreurs);
 
     if (Object.keys(changements).length > 0) {
       // La version est incrémentée par TypeORM ; 0 ligne touchée = version périmée.

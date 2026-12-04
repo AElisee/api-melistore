@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -70,11 +71,12 @@ const photoIntrouvable = () =>
 export const urlPhoto = (id: string) => `/boutique/photos/${id}`;
 
 // Conditions SQL de niveau de stock (alias `p` = produits), mêmes règles que `niveauProduit`.
+// Le tableau de bord les reprend pour compter les produits épuisés ou en stock faible.
 const A_DES_DECLINAISONS =
   'EXISTS (SELECT 1 FROM declinaisons d WHERE d.produitId = p.id)';
 const EST_EPUISE = `((NOT ${A_DES_DECLINAISONS} AND p.stock = 0) OR EXISTS (SELECT 1 FROM declinaisons d WHERE d.produitId = p.id AND d.stock = 0))`;
 const EST_FAIBLE_OU_EPUISE = `((NOT ${A_DES_DECLINAISONS} AND p.stock <= p.seuilStockFaible) OR EXISTS (SELECT 1 FROM declinaisons d WHERE d.produitId = p.id AND d.stock <= p.seuilStockFaible))`;
-const CONDITIONS_NIVEAU: Record<NiveauStock, string> = {
+export const CONDITIONS_NIVEAU: Record<NiveauStock, string> = {
   epuise: EST_EPUISE,
   faible: `(${EST_FAIBLE_OU_EPUISE} AND NOT ${EST_EPUISE})`,
   ok: `NOT ${EST_FAIBLE_OU_EPUISE}`,
@@ -307,8 +309,20 @@ export class ProduitsService implements OnApplicationBootstrap {
     return this.lireAdmin(id);
   }
 
-  /** Photos et déclinaisons partent avec le produit ; les commandes passées garderont nom et prix. */
-  async supprimer(id: string): Promise<void> {
+  /**
+   * Photos et déclinaisons partent avec le produit ; les commandes passées garderont nom et prix.
+   * `sansPhotoSeulement` : le membre n'a que « Produits : ajouter », qui ne retire qu'une création
+   * interrompue (403 pour un produit qui a des photos).
+   */
+  async supprimer(
+    id: string,
+    { sansPhotoSeulement = false } = {},
+  ): Promise<void> {
+    if (sansPhotoSeulement && (await this.photos.existsBy({ produitId: id }))) {
+      throw new ForbiddenException(
+        "Votre compte n'a pas la permission « Produits : supprimer » : sans elle, seul un produit encore sans photo (création interrompue) peut être retiré.",
+      );
+    }
     const { affected } = await this.produits.delete({ id });
     if (!affected) throw produitIntrouvable();
   }

@@ -1,19 +1,30 @@
-import { randomInt } from 'node:crypto';
 import { QUANTITE_MAX_PAR_LIGNE } from '../boutique/constantes.js';
 import { formatPrix } from '../boutique/regles.js';
-import type { ModeRemise, Statut } from './constantes.js';
+import { FUSEAU_BOUTIQUE, type ModeRemise, type Statut } from './constantes.js';
 
 /**
  * Règles des commandes, sans base de données (testées dans `regles.spec.ts`).
  * Les écrans Panier et Commande du front vérifient les mêmes règles ; l'API les revérifie.
  */
 
-// Référence courte communiquée au client, sans caractères ambigus (0/O, 1/I).
-const ALPHABET_REFERENCE = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const FORMAT_JOUR = new Intl.DateTimeFormat('fr-FR', {
+  timeZone: FUSEAU_BOUTIQUE,
+  day: '2-digit',
+  month: '2-digit',
+  year: '2-digit',
+});
 
-/** « CMD-H9XC3B ». */
-export const nouvelleReference = () =>
-  `CMD-${Array.from({ length: 6 }, () => ALPHABET_REFERENCE[randomInt(ALPHABET_REFERENCE.length)]).join('')}`;
+/** « 271126 » pour le 27 novembre 2026 : jour, mois et année, à l'heure de la boutique. */
+export const jourReference = (date: Date) => {
+  const parties = Object.fromEntries(
+    FORMAT_JOUR.formatToParts(date).map((p) => [p.type, p.value]),
+  );
+  return `${parties.day}${parties.month}${parties.year}`;
+};
+
+/** « CMD-271126-001 » : `numero`-ième commande du jour, sur trois chiffres au moins. */
+export const referenceCommande = (jour: string, numero: number) =>
+  `CMD-${jour}-${String(numero).padStart(3, '0')}`;
 
 /** Article demandé par le panier : le prix vient du catalogue, jamais du navigateur. */
 export type LigneDemandee = {
@@ -108,7 +119,9 @@ export const resoudreLignes = (
       continue;
     }
 
-    const nom = declinaison ? `${produit.nom} · ${declinaison.nom}` : produit.nom;
+    const nom = declinaison
+      ? `${produit.nom} · ${declinaison.nom}`
+      : produit.nom;
     const stock = declinaison ? declinaison.stock : produit.stock;
     if (stock === 0) {
       erreurs.push(`« ${nom} » est épuisé : retirez-le du panier.`);
@@ -137,42 +150,70 @@ export const sousTotal = (
   lignes: Pick<LigneCommande, 'prixUnitaire' | 'quantite'>[],
 ) => lignes.reduce((somme, l) => somme + l.prixUnitaire * l.quantite, 0);
 
-export type ZoneLivraison = { destination: string; frais: number };
+/** Point GPS partagé par le client à la commande (degrés décimaux ; précision en mètres). */
+export type Position = {
+  latitude: number;
+  longitude: number;
+  /** Rayon d'incertitude annoncé par le téléphone, `null` s'il n'en donne pas. */
+  precision: number | null;
+};
 
 /** Ce que la boutique propose pour la remise (paramètres). */
 export type OffreRemise = {
-  zones: ZoneLivraison[];
+  /** Livraison à domicile : le client indique où il se trouve, les frais sont fixés à la confirmation. */
+  livraisonActive: boolean;
   retraitActif: boolean;
   /** `null` : l'adresse est communiquée à la confirmation. */
   adresseRetrait: string | null;
 };
 
+/** Position arrondie au dixième de mètre près (6 décimales), précision en mètres entiers. */
+const arrondirPosition = (p: Position): Position => ({
+  latitude: Math.round(p.latitude * 1e6) / 1e6,
+  longitude: Math.round(p.longitude * 1e6) / 1e6,
+  precision: p.precision == null ? null : Math.round(p.precision),
+});
+
 /**
- * Remise demandée : frais tirés des paramètres (jamais du navigateur), ou chaque écart.
- * `destination` est l'une des zones de livraison de la boutique. Pour un retrait, `adresse` est
- * l'adresse du retrait au moment de la commande (figée, comme les frais).
+ * Remise demandée, ou chaque écart. Livraison : le client dit où il se trouve (commune ou quartier,
+ * adresse ou repère, et sa position GPS s'il la partage) ; les frais restent `null` jusqu'à ce que la
+ * boutique les fixe en confirmant. Retrait : sans frais, `adresse` est l'adresse du retrait au moment
+ * de la commande (figée).
  */
 export const resoudreRemise = (
   offre: OffreRemise,
-  demande: { mode: ModeRemise; destination?: string; adresse?: string },
+  demande: {
+    mode: ModeRemise;
+    destination?: string;
+    adresse?: string;
+    position?: Position;
+  },
 ):
-  | { fraisLivraison: number; destination: string | null; adresse: string | null }
+  | {
+      fraisLivraison: number | null;
+      destination: string | null;
+      adresse: string | null;
+      position: Position | null;
+    }
   | { erreurs: string[] } => {
   const erreurs: string[] = [];
 
   if (demande.mode === 'retrait') {
     if (!offre.retraitActif) {
       erreurs.push(
-        offre.zones.length
+        offre.livraisonActive
           ? 'La boutique ne propose pas le retrait : choisissez la livraison.'
           : 'La boutique ne propose pas le retrait.',
       );
     }
     if (demande.destination) {
-      erreurs.push('Pas de zone de livraison pour un retrait en boutique.');
+      erreurs.push('Pas de commune de livraison pour un retrait en boutique.');
     }
     if (demande.adresse) {
       erreurs.push("Pas d'adresse de livraison pour un retrait en boutique.");
+    }
+    if (demande.position) {
+      erreurs.push('Pas de position de livraison pour un retrait en boutique.');
     }
     return erreurs.length
       ? { erreurs }
@@ -180,47 +221,42 @@ export const resoudreRemise = (
           fraisLivraison: 0,
           destination: null,
           adresse: offre.adresseRetrait?.trim() || null,
+          position: null,
         };
   }
 
-  const zone = demande.destination
-    ? offre.zones.find((z) => z.destination === demande.destination)
-    : undefined;
-  if (!offre.zones.length) {
+  if (!offre.livraisonActive) {
     erreurs.push(
       offre.retraitActif
-        ? 'La boutique ne livre pas encore : choisissez le retrait en boutique.'
-        : 'La boutique ne livre pas encore.',
+        ? 'La boutique ne livre pas : choisissez le retrait en boutique.'
+        : 'La boutique ne livre pas.',
     );
-  } else if (!demande.destination) {
-    erreurs.push('Choisissez la zone de livraison.');
-  } else if (!zone) {
-    erreurs.push(
-      `La boutique ne livre pas à « ${demande.destination} » : choisissez parmi ${offre.zones.map((z) => z.destination).join(', ')}.`,
-    );
+  }
+  if (!demande.destination || demande.destination.length < 2) {
+    erreurs.push('Indiquez la commune ou le quartier de livraison.');
   }
   if (!demande.adresse || demande.adresse.length < 5) {
     erreurs.push(
       "Indiquez l'adresse de livraison ou un repère précis (5 caractères au moins).",
     );
   }
-  return erreurs.length || !zone
+  return erreurs.length
     ? { erreurs }
     : {
-        fraisLivraison: zone.frais,
-        destination: zone.destination,
+        fraisLivraison: null,
+        destination: demande.destination!,
         adresse: demande.adresse!,
+        position: demande.position ? arrondirPosition(demande.position) : null,
       };
 };
 
 /** Le total a changé depuis que le client l'a vu : message du refus (409). */
 export const messageTotalChange = (total: number, attendu: number) =>
   `Le total de votre commande est maintenant de ${formatPrix(total)} (et non ${formatPrix(attendu)}) : ` +
-  'un prix ou des frais de livraison ont changé, vérifiez votre panier avant de confirmer.';
+  'un prix a changé, vérifiez votre panier avant de confirmer.';
 
 const PHRASES_STATUT: Record<Statut, string> = {
   en_attente: 'est en attente',
-  en_preparation: 'est déjà en préparation',
   prete: 'est déjà expédiée ou prête au retrait',
   livree: 'est déjà livrée ou retirée',
   annulee: 'a été annulée',
@@ -234,22 +270,24 @@ export const conflitStatut = (
 ) =>
   `La commande ${reference} ${PHRASES_STATUT[statut]} : elle ne peut pas être ${action}.`;
 
-/** Zones de livraison en double (même nom, accents et majuscules ignorés). */
-export const erreursZones = (zones: ZoneLivraison[]) => {
-  const vues = new Map<string, string>();
-  const erreurs: string[] = [];
-  for (const { destination } of zones) {
-    const cle = destination
-      .normalize('NFD')
-      .replace(/\p{Diacritic}/gu, '')
-      .toLowerCase()
-      .replace(/\s+/g, ' ');
-    const jumelle = vues.get(cle);
-    if (jumelle !== undefined) {
-      erreurs.push(
-        `Deux zones de livraison portent le même nom : « ${jumelle} » et « ${destination} ».`,
-      );
-    } else vues.set(cle, destination);
+/**
+ * Refus de fixer les frais de livraison d'une commande, `null` s'ils peuvent l'être : seulement pour
+ * une livraison en attente et pas encore payée (le montant encaissé ne doit plus changer).
+ */
+export const refusFrais = (commande: {
+  reference: string;
+  mode: ModeRemise;
+  statut: Statut;
+  payee: boolean;
+}) => {
+  if (commande.mode === 'retrait') {
+    return `La commande ${commande.reference} est à retirer en boutique : elle n'a pas de frais de livraison.`;
   }
-  return erreurs;
+  if (commande.statut !== 'en_attente') {
+    return `La commande ${commande.reference} ${PHRASES_STATUT[commande.statut]} : ses frais de livraison ne peuvent plus changer.`;
+  }
+  if (commande.payee) {
+    return `La commande ${commande.reference} est déjà payée : ses frais de livraison ne peuvent plus changer.`;
+  }
+  return null;
 };

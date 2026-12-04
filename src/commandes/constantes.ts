@@ -1,26 +1,19 @@
+/** Fuseau de la boutique : il fixe le jour inscrit dans les références de commande. */
+export const FUSEAU_BOUTIQUE = 'Africa/Abidjan';
+
 /**
  * Cycle de vie d'une commande :
- * en_attente → en_preparation → prete (expédiée ou prête au retrait) → livree ;
- * en_attente → annulee par le client, tant que la préparation n'a pas commencé ;
- * en_attente / en_preparation → annulee par la boutique (motif obligatoire).
+ * en_attente → prete (expédiée ou prête au retrait) → livree ;
+ * en_attente → annulee, par le client ou par la boutique (motif obligatoire).
  * Toute annulation rend le stock.
  */
-export const STATUTS = [
-  'en_attente',
-  'en_preparation',
-  'prete',
-  'livree',
-  'annulee',
-] as const;
+export const STATUTS = ['en_attente', 'prete', 'livree', 'annulee'] as const;
 export type Statut = (typeof STATUTS)[number];
 
 /** La boutique peut annuler tant que le colis n'est pas parti (ou la commande pas mise de côté). */
-export const ANNULABLES_BOUTIQUE: readonly Statut[] = [
-  'en_attente',
-  'en_preparation',
-];
+export const ANNULABLES_BOUTIQUE: readonly Statut[] = ['en_attente'];
 
-/** Le client, seulement avant que la préparation commence. */
+/** Le client aussi, tant que la commande est en attente. */
 export const ANNULABLES_CLIENT: readonly Statut[] = ['en_attente'];
 
 export const MODES_REMISE = ['livraison', 'retrait'] as const;

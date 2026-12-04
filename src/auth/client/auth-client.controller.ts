@@ -13,6 +13,7 @@ import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { ClientConnecte, ClientOnly, Public } from '../decorateurs.js';
+import { Journaliser } from '../../journal/journaliser.js';
 import { ConnexionDto } from '../dto/connexion.dto.js';
 import { InscriptionDto } from '../dto/inscription.dto.js';
 import { ModificationProfilDto } from '../dto/modification-profil.dto.js';
@@ -20,6 +21,16 @@ import { ProfilClientDto } from '../dto/profil.dto.js';
 import type { Utilisateur } from '../entites/utilisateur.entity.js';
 import { SessionsService } from '../sessions.service.js';
 import { AuthClientService } from './auth-client.service.js';
+
+/** Client qui vient de s'inscrire ou de se connecter, d'après sa fiche renvoyée. */
+const acteurConnecte = ({ reponse }: { reponse?: ProfilClientDto }) =>
+  reponse
+    ? {
+        type: 'client' as const,
+        id: reponse.id,
+        nom: `${reponse.prenom} ${reponse.nom}`,
+      }
+    : undefined;
 
 /** Limite stricte sur les routes qui testent un mot de passe ou créent un compte. */
 const LIMITE_AUTH = { default: { limit: 10, ttl: 60_000 } };
@@ -36,6 +47,14 @@ export class AuthClientController {
   @Public()
   @Throttle(LIMITE_AUTH)
   @Post('auth/sign-up')
+  @Journaliser<ProfilClientDto>('compte.cree', {
+    acteur: acteurConnecte,
+    cible: ({ reponse }) => ({
+      type: 'compte',
+      id: reponse?.id,
+      libelle: reponse?.email,
+    }),
+  })
   async inscrire(
     @Body() donnees: InscriptionDto,
     @Req() req: Request,
@@ -51,6 +70,16 @@ export class AuthClientController {
   @Throttle(LIMITE_AUTH)
   @HttpCode(HttpStatus.OK)
   @Post('auth/sign-in')
+  @Journaliser<ProfilClientDto>('connexion.reussie', {
+    // Un refus (401) est journalisé avec l'e-mail saisi.
+    acteur: (ctx) =>
+      acteurConnecte(ctx) ?? {
+        type: 'anonyme',
+        nom: typeof ctx.corps?.email === 'string' ? ctx.corps.email : null,
+      },
+    detail: () => 'Boutique',
+    refus: true,
+  })
   async connecter(
     @Body() identifiants: ConnexionDto,
     @Req() req: Request,
@@ -65,11 +94,16 @@ export class AuthClientController {
   @Public()
   @HttpCode(HttpStatus.NO_CONTENT)
   @Post('auth/sign-out')
+  @Journaliser('deconnexion', {
+    si: ({ req }) => !!req.compte,
+    detail: () => 'Boutique',
+  })
   async deconnecter(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
-    await this.sessions.fermer('client', req, res);
+    // Rattaché à la requête pour que le journal nomme qui s'est déconnecté.
+    req.compte = (await this.sessions.fermer('client', req, res)) ?? undefined;
   }
 
   /** Compte du client connecté. */
@@ -89,6 +123,13 @@ export class AuthClientController {
   @ApiCookieAuth('client')
   @Throttle(LIMITE_AUTH)
   @Patch('me')
+  @Journaliser<ProfilClientDto>('compte.modifie', {
+    cible: ({ reponse }) => ({
+      type: 'compte',
+      id: reponse?.id,
+      libelle: reponse?.email,
+    }),
+  })
   async modifierProfil(
     @ClientConnecte() client: Utilisateur,
     @Body() donnees: ModificationProfilDto,

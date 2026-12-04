@@ -74,7 +74,8 @@ export class SessionsService {
     if (espace === 'client' && session.client) {
       return { espace, sessionId: session.id, client: session.client };
     }
-    if (espace === 'admin' && session.administrateur) {
+    // Un membre suspendu perd l'accès aussitôt, même si une session était restée ouverte.
+    if (espace === 'admin' && session.administrateur?.actif) {
       return {
         espace,
         sessionId: session.id,
@@ -84,13 +85,36 @@ export class SessionsService {
     return null;
   }
 
-  /** Ferme la session du cookie de l'espace (s'il y en a une) et efface le cookie. */
-  async fermer(espace: EspaceSession, req: Request, res: Response) {
+  /**
+   * Ferme la session du cookie de l'espace (s'il y en a une) et efface le cookie.
+   * Renvoie le compte de la session fermée (pour le journal), ou `null` s'il n'y en avait pas.
+   */
+  async fermer(
+    espace: EspaceSession,
+    req: Request,
+    res: Response,
+  ): Promise<CompteConnecte | null> {
     const jeton: unknown = req.cookies?.[NOMS_COOKIES[espace]];
+    let compte: CompteConnecte | null = null;
     if (typeof jeton === 'string' && jeton) {
+      compte = await this.valider(jeton, espace);
       await this.sessions.delete({ jetonHash: hacherJeton(jeton), espace });
     }
     res.clearCookie(NOMS_COOKIES[espace], this.optionsCookie());
+    return compte;
+  }
+
+  /**
+   * Ferme toutes les sessions d'un membre de l'équipe (suspension, nouveau mot de passe), sauf
+   * `sauf` : la session en cours quand il change lui-même son mot de passe.
+   */
+  async fermerSessionsAdmin(administrateurId: number, sauf?: number) {
+    const qb = this.sessions
+      .createQueryBuilder()
+      .delete()
+      .where('administrateurId = :administrateurId', { administrateurId });
+    if (sauf !== undefined) qb.andWhere('id <> :sauf', { sauf });
+    await qb.execute();
   }
 
   /** Supprime les sessions expirées et renvoie leur nombre. */

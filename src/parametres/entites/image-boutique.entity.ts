@@ -1,7 +1,7 @@
 import { Column, Entity, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 import type { EmplacementImage } from '../constantes.js';
 
-/** Image paramétrable de la boutique (logo, hero) : une par emplacement. */
+/** Image paramétrable de la boutique (logo, hero, photos de la boutique) : une par emplacement. */
 @Entity('images_boutique')
 export class ImageBoutique {
   @PrimaryColumn({ type: 'varchar', length: 20 })

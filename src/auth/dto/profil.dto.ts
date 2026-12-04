@@ -1,5 +1,11 @@
+import { ApiProperty } from '@nestjs/swagger';
 import type { Administrateur } from '../entites/administrateur.entity.js';
 import type { Civilite } from '../constantes.js';
+import {
+  type Permission,
+  PERMISSIONS,
+  permissionsEffectives,
+} from '../permissions.js';
 import type { Utilisateur } from '../entites/utilisateur.entity.js';
 
 /** Compte client tel que la boutique l'affiche (sans mot de passe). */
@@ -34,6 +40,15 @@ export class ProfilAdminDto {
   nom: string;
   /** Date de la connexion précédente, ou `null` à la première connexion. */
   derniereConnexionLe: Date | null;
+  /** Compte `ADMIN_EMAIL` créé au démarrage : il a toutes les permissions. */
+  proprietaire: boolean;
+  /** Parties de l'admin ouvertes à ce compte (toutes pour le propriétaire). */
+  @ApiProperty({
+    enum: PERMISSIONS,
+    isArray: true,
+    example: ['commandes.consulter', 'commandes.traiter'],
+  })
+  permissions: Permission[];
 
   static depuis(admin: Administrateur): ProfilAdminDto {
     return {
@@ -41,6 +56,8 @@ export class ProfilAdminDto {
       email: admin.email,
       nom: admin.nom,
       derniereConnexionLe: admin.derniereConnexionLe,
+      proprietaire: admin.proprietaire,
+      permissions: permissionsEffectives(admin),
     };
   }
 }

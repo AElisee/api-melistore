@@ -20,7 +20,7 @@ export class ParametresController {
   }
 
   /**
-   * Image d'un emplacement (`logo`, `hero-fond`, `hero-decor`).
+   * Image d'un emplacement (`logo`, `hero-fond`, `hero-decor`, `boutique-1` à `boutique-3`).
    * L'URL renvoyée par `GET /parametres` change à chaque nouvelle image : elle peut être gardée en cache un an.
    */
   @Get('images/:emplacement')

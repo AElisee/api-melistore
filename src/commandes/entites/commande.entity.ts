@@ -20,7 +20,7 @@ import {
   STATUTS,
   type Statut,
 } from '../constantes.js';
-import type { LigneCommande } from '../regles.js';
+import type { LigneCommande, Position } from '../regles.js';
 
 /**
  * Commande passée par un utilisateur connecté. Articles, prix, frais et coordonnées sont figés à la
@@ -33,8 +33,8 @@ export class Commande {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  /** CMD-XXXXXX, générée par le serveur et communiquée au client. */
-  @Column({ type: 'char', length: 10, unique: true })
+  /** « CMD-271126-001 » (jour de la commande, puis son numéro dans le jour), communiquée au client. */
+  @Column({ length: 20, unique: true })
   reference: string;
 
   @Column()
@@ -56,16 +56,21 @@ export class Commande {
   @Column({ type: 'int', unsigned: true })
   sousTotal: number;
 
-  @Column({ type: 'int', unsigned: true })
-  fraisLivraison: number;
+  /**
+   * 0 pour un retrait. Livraison : `null` (à confirmer) jusqu'à ce que la boutique les fixe selon
+   * l'endroit indiqué par le client ; ils ne changent plus une fois la commande payée ou expédiée.
+   */
+  @Column({ type: 'int', unsigned: true, nullable: true })
+  fraisLivraison: number | null;
 
+  /** Articles + frais de livraison (les articles seuls tant que les frais sont à confirmer). */
   @Column({ type: 'int', unsigned: true })
   total: number;
 
   @Column({ type: 'enum', enum: MODES_REMISE })
   mode: ModeRemise;
 
-  /** Zone de livraison, `null` pour un retrait. */
+  /** Commune ou quartier de livraison indiqué par le client, `null` pour un retrait. */
   @Column({ type: 'varchar', length: 80, nullable: true })
   destination: string | null;
 
@@ -75,6 +80,10 @@ export class Commande {
    */
   @Column({ type: 'varchar', length: 200, nullable: true })
   adresse: string | null;
+
+  /** Position GPS partagée par le client pour la livraison, `null` s'il ne l'a pas donnée. */
+  @Column({ type: 'json', nullable: true })
+  position: Position | null;
 
   @Column({ type: 'enum', enum: MODES_PAIEMENT })
   modePaiement: ModePaiement;

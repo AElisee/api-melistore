@@ -6,6 +6,7 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -16,7 +17,12 @@ import {
   ValidateNested,
 } from 'class-validator';
 import type { Civilite } from '../../auth/constantes.js';
-import { Nettoyer } from '../../auth/dto/transformations.js';
+import {
+  MOTIF_TELEPHONE,
+  messageTelephone,
+  Nettoyer,
+  NormaliserTelephone,
+} from '../../auth/dto/transformations.js';
 import { QUANTITE_MAX_PAR_LIGNE } from '../../boutique/constantes.js';
 import {
   ANNULEE_PAR,
@@ -83,11 +89,41 @@ export class ContactCommandeDto {
   telephone: string;
 }
 
+const MESSAGE_LATITUDE =
+  'La latitude doit être un nombre compris entre -90 et 90.';
+const MESSAGE_LONGITUDE =
+  'La longitude doit être un nombre compris entre -180 et 180.';
+const MESSAGE_PRECISION =
+  'La précision de la position doit être un nombre de mètres, de 0 à 1 000 000.';
+const NOMBRE = { allowNaN: false, allowInfinity: false };
+
+/** Point GPS partagé par le client (degrés décimaux). Un seul message par coordonnée refusée. */
+export class PositionDto {
+  /** @example 5.359952 */
+  @IsNumber(NOMBRE, { message: MESSAGE_LATITUDE })
+  @Min(-90, { message: MESSAGE_LATITUDE })
+  @Max(90, { message: MESSAGE_LATITUDE })
+  latitude: number;
+
+  /** @example -3.987551 */
+  @IsNumber(NOMBRE, { message: MESSAGE_LONGITUDE })
+  @Min(-180, { message: MESSAGE_LONGITUDE })
+  @Max(180, { message: MESSAGE_LONGITUDE })
+  longitude: number;
+
+  /** Rayon d'incertitude en mètres, `null` s'il n'est pas connu. @example 12 */
+  @IsOptional()
+  @IsNumber(NOMBRE, { message: MESSAGE_PRECISION })
+  @Min(0, { message: MESSAGE_PRECISION })
+  @Max(1_000_000, { message: MESSAGE_PRECISION })
+  precision: number | null;
+}
+
 export class CommandeDto {
   /** @example "3f2b8c1e-5d4a-4e7b-9c2f-1a2b3c4d5e6f" */
   id: string;
 
-  /** Référence communiquée au client. @example "CMD-H9XC3B" */
+  /** Référence communiquée au client. @example "CMD-271126-001" */
   reference: string;
 
   @ApiProperty({ enum: STATUTS, example: 'en_attente' })
@@ -98,16 +134,20 @@ export class CommandeDto {
   /** Somme des articles, en francs CFA. @example 90000 */
   sousTotal: number;
 
-  /** 0 pour un retrait en boutique. @example 2000 */
-  fraisLivraison: number;
+  /**
+   * 0 pour un retrait en boutique ; `null` pour une livraison dont la boutique n'a pas encore fixé
+   * les frais (à confirmer). @example 2000
+   */
+  @ApiProperty({ type: 'integer', nullable: true, example: 2000 })
+  fraisLivraison: number | null;
 
-  /** @example 92000 */
+  /** Articles + frais (les articles seuls tant que les frais sont à confirmer). @example 92000 */
   total: number;
 
   @ApiProperty({ enum: MODES_REMISE, example: 'livraison' })
   mode: ModeRemise;
 
-  /** Zone de livraison, `null` pour un retrait. @example "Cocody" */
+  /** Commune ou quartier indiqué par le client, `null` pour un retrait. @example "Cocody" */
   destination: string | null;
 
   /**
@@ -115,6 +155,10 @@ export class CommandeDto {
    * la boutique n'en avait pas donné. @example "Angré 7e tranche, près de la pharmacie"
    */
   adresse: string | null;
+
+  /** Position GPS partagée par le client pour la livraison, `null` s'il ne l'a pas donnée. */
+  @ApiProperty({ type: PositionDto, nullable: true })
+  position: PositionDto | null;
 
   @ApiProperty({ enum: MODES_PAIEMENT, example: 'mobile_money' })
   modePaiement: ModePaiement;
@@ -143,12 +187,26 @@ export class CommandeDto {
 
 /** Commande vue par le client. */
 export class CommandeClientDto extends CommandeDto {
-  /** Le client peut encore l'annuler en ligne (préparation pas commencée). */
+  /** Le client peut encore l'annuler en ligne (commande en attente). */
   annulable: boolean;
+}
+
+/** Article vu par l'admin, avec l'état actuel du produit. */
+export class LigneCommandeAdminDto extends LigneCommandeDto {
+  /**
+   * Première photo du produit aujourd'hui (elle n'est pas figée à la commande), `null` si le
+   * produit a été supprimé. @example "/boutique/photos/3f2b8c1e-5d4a-4e7b-9c2f-1a2b3c4d5e6f"
+   */
+  photo: string | null;
+
+  /** Le produit existe encore et n'est pas masqué : sa fiche s'ouvre dans la boutique. */
+  enVente: boolean;
 }
 
 /** Commande vue par l'admin. */
 export class CommandeAdminDto extends CommandeDto {
+  declare lignes: LigneCommandeAdminDto[];
+
   /** Compte du client. */
   utilisateurId: number;
 
@@ -176,7 +234,6 @@ export class PageCommandesDto {
     ),
     example: {
       en_attente: 3,
-      en_preparation: 2,
       prete: 1,
       livree: 30,
       annulee: 4,
@@ -191,13 +248,19 @@ export class PageCommandesDto {
 export class LigneDemandeeDto {
   /** @example "bague-solitaire-a1b2c3" */
   @IsString({ message: 'Chaque article doit désigner un produit.' })
-  @MaxLength(100, { message: "L'identifiant d'un produit dépasse 100 caractères." })
+  @MaxLength(100, {
+    message: "L'identifiant d'un produit dépasse 100 caractères.",
+  })
   produitId: string;
 
   /** Obligatoire si le produit a des modèles au choix, absent sinon. @example "9f3e2a1b" */
   @IsOptional()
-  @IsString({ message: 'Le modèle choisi doit être désigné par son identifiant.' })
-  @MaxLength(16, { message: "L'identifiant d'un modèle dépasse 16 caractères." })
+  @IsString({
+    message: 'Le modèle choisi doit être désigné par son identifiant.',
+  })
+  @MaxLength(16, {
+    message: "L'identifiant d'un modèle dépasse 16 caractères.",
+  })
   declinaisonId?: string;
 
   /** @example 1 */
@@ -228,11 +291,13 @@ export class CreerCommandeDto {
   })
   mode: ModeRemise;
 
-  /** Zone de livraison (paramètres de la boutique), seulement pour une livraison. @example "Cocody" */
+  /** Commune ou quartier, seulement pour une livraison. @example "Cocody" */
   @IsOptional()
   @VideCommeAbsent()
-  @IsString({ message: 'La zone de livraison doit être un texte.' })
-  @MaxLength(80, { message: 'La zone de livraison dépasse 80 caractères.' })
+  @IsString({ message: 'La commune ou le quartier doit être un texte.' })
+  @MaxLength(80, {
+    message: 'La commune ou le quartier dépasse 80 caractères.',
+  })
   destination?: string;
 
   /** Adresse ou repère, seulement pour une livraison. @example "Angré 7e tranche, près de la pharmacie" */
@@ -242,16 +307,20 @@ export class CreerCommandeDto {
   @MaxLength(200, { message: "L'adresse dépasse 200 caractères." })
   adresse?: string;
 
+  /** Position GPS du téléphone, facultative, seulement pour une livraison. */
+  @IsOptional()
+  @ValidateNested({ message: 'La position doit être un point GPS.' })
+  @Type(() => PositionDto)
+  position?: PositionDto;
+
   /**
-   * Téléphone où joindre le client pour la remise. Enregistré aussi dans son compte s'il n'en avait pas.
-   * @example "+225 07 00 00 00 00"
+   * Téléphone où joindre le client pour la remise, au format « 07 00 00 00 00 » (+225 retiré).
+   * Enregistré aussi dans son compte s'il n'en avait pas.
+   * @example "07 00 00 00 00"
    */
-  @Nettoyer()
+  @NormaliserTelephone('')
   @IsString({ message: 'Indiquez un numéro de téléphone.' })
-  @Matches(/^\+?[0-9 .-]{6,30}$/, {
-    message:
-      'Le téléphone ne doit contenir que des chiffres, espaces, points ou tirets (6 à 30 caractères), avec un « + » facultatif au début.',
-  })
+  @Matches(MOTIF_TELEPHONE, { message: messageTelephone('Le téléphone') })
   telephone: string;
 
   @ApiProperty({ enum: MODES_PAIEMENT, example: 'mobile_money' })
@@ -261,11 +330,14 @@ export class CreerCommandeDto {
   modePaiement: ModePaiement;
 
   /**
-   * Total affiché au client (articles + frais). Si un prix ou des frais ont changé depuis, la
-   * commande est refusée (409) au lieu d'être passée à un autre prix.
+   * Total affiché au client : les articles, plus les frais pour un retrait (0). Les frais d'une
+   * livraison sont fixés ensuite par la boutique. Si un prix a changé depuis, la commande est
+   * refusée (409) au lieu d'être passée à un autre prix.
    * @example 92000
    */
-  @IsInt({ message: 'Le total attendu doit être un montant entier en francs CFA.' })
+  @IsInt({
+    message: 'Le total attendu doit être un montant entier en francs CFA.',
+  })
   @Min(0, { message: 'Le total attendu ne peut pas être négatif.' })
   totalAttendu: number;
 
@@ -275,6 +347,20 @@ export class CreerCommandeDto {
   @IsString({ message: 'La précision doit être un texte.' })
   @MaxLength(500, { message: 'La précision dépasse 500 caractères.' })
   note?: string;
+}
+
+/** Frais de livraison fixés par la boutique selon l'endroit indiqué par le client. */
+export class FraisLivraisonDto {
+  /** En francs CFA, 0 pour une livraison offerte. @example 2000 */
+  @IsInt({
+    message:
+      'Les frais de livraison doivent être un montant entier en francs CFA.',
+  })
+  @Min(0, { message: 'Les frais de livraison ne peuvent pas être négatifs.' })
+  @Max(1_000_000, {
+    message: 'Les frais de livraison dépassent 1 000 000 F CFA.',
+  })
+  frais: number;
 }
 
 /** Annulation par le client : le motif est facultatif. */
@@ -295,7 +381,9 @@ export class AnnulationBoutiqueDto {
   @MinLength(5, {
     message: "Le motif de l'annulation doit faire au moins 5 caractères.",
   })
-  @MaxLength(500, { message: "Le motif de l'annulation dépasse 500 caractères." })
+  @MaxLength(500, {
+    message: "Le motif de l'annulation dépasse 500 caractères.",
+  })
   motif: string;
 }
 
@@ -326,7 +414,10 @@ export class CommandesRequeteDto {
   /** Commandes d'un seul compte. @example 12 */
   @IsOptional()
   @Type(() => Number)
-  @IsInt({ message: "L'utilisateur doit être désigné par son identifiant (nombre entier)." })
+  @IsInt({
+    message:
+      "L'utilisateur doit être désigné par son identifiant (nombre entier).",
+  })
   @Min(1, { message: "L'identifiant de l'utilisateur commence à 1." })
   utilisateur?: number;
 

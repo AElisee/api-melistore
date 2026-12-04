@@ -1,6 +1,6 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import { AdminOnly } from '../auth/decorateurs.js';
+import { AdminOnly, ExigePermission } from '../auth/decorateurs.js';
 import { ComptesService } from './comptes.service.js';
 import { ComptesRequeteDto, PageComptesDto } from './dto/comptes.dto.js';
 
@@ -8,6 +8,7 @@ import { ComptesRequeteDto, PageComptesDto } from './dto/comptes.dto.js';
 @ApiTags('Comptes utilisateurs (admin)')
 @ApiCookieAuth('admin')
 @AdminOnly()
+@ExigePermission('clients.consulter')
 @Controller('admin/comptes')
 export class AdminComptesController {
   constructor(private readonly comptes: ComptesService) {}

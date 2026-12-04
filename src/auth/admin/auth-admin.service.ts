@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Injectable,
   Logger,
   type OnApplicationBootstrap,
@@ -8,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { ConnexionDto } from '../dto/connexion.dto.js';
+import type { ChangementMotDePasseDto } from '../dto/mot-de-passe.dto.js';
 import { Administrateur } from '../entites/administrateur.entity.js';
 import { MotsDePasseService } from '../mots-de-passe.service.js';
 import { SessionsService } from '../sessions.service.js';
@@ -32,8 +34,10 @@ export class AuthAdminService implements OnApplicationBootstrap {
   }
 
   /**
-   * Crée le compte `ADMIN_EMAIL` / `ADMIN_PASSWORD` s'il n'existe pas encore.
-   * Un compte existant n'est jamais modifié : changer `ADMIN_PASSWORD` ensuite ne change pas son mot de passe.
+   * Crée le compte `ADMIN_EMAIL` / `ADMIN_PASSWORD` s'il n'existe pas encore : c'est le propriétaire de
+   * la boutique, qui a toutes les permissions. Un compte existant n'est jamais modifié (changer
+   * `ADMIN_PASSWORD` ensuite ne change pas son mot de passe), sauf pour le désigner propriétaire quand
+   * l'équipe n'en a aucun (base créée avant les permissions).
    */
   private async creerAdminInitial() {
     const email = this.config
@@ -52,12 +56,24 @@ export class AuthAdminService implements OnApplicationBootstrap {
       );
     }
 
-    if (await this.administrateurs.existsBy({ email })) return;
+    if (await this.administrateurs.existsBy({ email })) {
+      if (!(await this.administrateurs.existsBy({ proprietaire: true }))) {
+        await this.administrateurs.update(
+          { email },
+          { proprietaire: true, actif: true },
+        );
+        this.logger.log(`Compte administrateur ${email} désigné propriétaire.`);
+      }
+      return;
+    }
 
     await this.administrateurs.insert({
       email,
       nom: this.config.get<string>('ADMIN_NOM') || 'Administrateur',
       motDePasse: await this.motsDePasse.hacher(motDePasse),
+      proprietaire: !(await this.administrateurs.existsBy({
+        proprietaire: true,
+      })),
     });
     this.logger.log(`Compte administrateur ${email} créé.`);
   }
@@ -83,10 +99,44 @@ export class AuthAdminService implements OnApplicationBootstrap {
     if (!admin || !valide) {
       throw new UnauthorizedException('E-mail ou mot de passe incorrect.');
     }
+    // Dit seulement après un mot de passe correct : un inconnu n'apprend pas que le compte existe.
+    if (!admin.actif) {
+      throw new UnauthorizedException(
+        "Ce compte est suspendu : demandez à la personne qui gère l'équipe de le réactiver.",
+      );
+    }
 
     await this.administrateurs.update(admin.id, {
       derniereConnexionLe: new Date(),
     });
     return admin;
+  }
+
+  /**
+   * Change le mot de passe du membre connecté (403 si le mot de passe actuel est faux) et ferme ses
+   * autres sessions ; celle en cours reste ouverte.
+   */
+  async changerMotDePasse(
+    admin: Administrateur,
+    sessionId: number,
+    { motDePasseActuel, nouveauMotDePasse }: ChangementMotDePasseDto,
+  ) {
+    const avecHachage = await this.administrateurs
+      .createQueryBuilder('admin')
+      .addSelect('admin.motDePasse')
+      .where('admin.id = :id', { id: admin.id })
+      .getOneOrFail();
+    if (
+      !(await this.motsDePasse.verifier(
+        avecHachage.motDePasse,
+        motDePasseActuel,
+      ))
+    ) {
+      throw new ForbiddenException('Le mot de passe actuel est incorrect.');
+    }
+    await this.administrateurs.update(admin.id, {
+      motDePasse: await this.motsDePasse.hacher(nouveauMotDePasse),
+    });
+    await this.sessions.fermerSessionsAdmin(admin.id, sessionId);
   }
 }

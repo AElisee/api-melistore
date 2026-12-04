@@ -1,4 +1,3 @@
-import { Transform } from 'class-transformer';
 import {
   IsEmail,
   IsIn,
@@ -10,7 +9,13 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { CIVILITES, type Civilite } from '../constantes.js';
-import { Nettoyer, NormaliserEmail } from './transformations.js';
+import {
+  MOTIF_TELEPHONE,
+  messageTelephone,
+  Nettoyer,
+  NormaliserEmail,
+  NormaliserTelephone,
+} from './transformations.js';
 
 /** Champ absent = inchangé. `null` n'est accepté que pour retirer le téléphone. */
 const siPresent = (champ: keyof ModificationProfilDto) =>
@@ -52,18 +57,13 @@ export class ModificationProfilDto {
   email?: string;
 
   /**
-   * Téléphone ; `null` ou une chaîne vide le retire.
-   * @example "+225 07 00 00 00 00"
+   * Téléphone au format « 07 00 00 00 00 » (+225 retiré) ; `null` ou une chaîne vide le retire.
+   * @example "07 00 00 00 00"
    */
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() || null : value,
-  )
+  @NormaliserTelephone(null)
   @IsString({ message: 'Le téléphone doit être une chaîne de caractères.' })
-  @Matches(/^\+?[0-9 .-]{6,30}$/, {
-    message:
-      'Le téléphone ne doit contenir que des chiffres, espaces, points ou tirets (6 à 30 caractères), avec un « + » facultatif au début.',
-  })
+  @Matches(MOTIF_TELEPHONE, { message: messageTelephone('Le téléphone') })
   telephone?: string | null;
 
   /** Mot de passe actuel, exigé seulement pour changer d'adresse e-mail. */
