@@ -5,6 +5,7 @@ import {
   refusPermissions,
   refusReinitialisation,
   refusSuppression,
+  refusSuppressionRole,
 } from './regles.js';
 
 const moi = { id: 2 };
@@ -24,9 +25,12 @@ describe('refusModification', () => {
     ).toMatch(/propriétaire/);
   });
 
-  it('interdit de changer ses propres permissions ou de se suspendre', () => {
+  it('interdit de changer ses propres permissions, son rôle ou de se suspendre', () => {
     expect(refusModification(moi, moiMembre, { permissions: [] })).toMatch(
       /vos propres permissions/,
+    );
+    expect(refusModification(moi, moiMembre, { roleId: 4 })).toMatch(
+      /votre rôle/,
     );
     expect(refusModification(moi, moiMembre, { actif: false })).toMatch(
       /suspendre/,
@@ -51,6 +55,20 @@ describe('refusSuppression et refusReinitialisation', () => {
       /menu de votre compte/,
     );
     expect(refusReinitialisation(moi, collegue)).toBeNull();
+  });
+});
+
+describe('refusSuppressionRole', () => {
+  it('laisse supprimer un rôle que personne ne porte, et nomme ses membres sinon', () => {
+    expect(refusSuppressionRole('Modérateur', [])).toBeNull();
+    expect(refusSuppressionRole('Modérateur', ['Awa Koné'])).toBe(
+      'Le rôle « Modérateur » est encore celui de Awa Koné : donnez-lui un autre rôle avant de le supprimer.',
+    );
+    expect(
+      refusSuppressionRole('Vendeur', ['Awa Koné', 'Koffi Yao', 'Inès']),
+    ).toBe(
+      'Le rôle « Vendeur » est encore celui de Awa Koné, Koffi Yao et Inès : donnez-leur un autre rôle avant de le supprimer.',
+    );
   });
 });
 
@@ -92,9 +110,10 @@ describe('listePermissions et detailModificationMembre', () => {
     expect(
       detailModificationMembre({
         nom: 'Awa',
+        roleId: 2,
         permissions: ['equipe.consulter'],
       }),
-    ).toBe('Nom · Permissions : Équipe (consulter)');
+    ).toBe('Nom · Rôle · Permissions : Équipe (consulter)');
     expect(detailModificationMembre({})).toBeUndefined();
   });
 });

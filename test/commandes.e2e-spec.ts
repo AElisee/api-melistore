@@ -308,24 +308,31 @@ describe('Commandes (e2e)', () => {
     expect(body.elements[0].id).toBe(idCommande);
     expect(body.parStatut.en_attente).toBe(1);
 
-    // État actuel de chaque produit : la bague n'a pas de photo, et masquée elle n'est plus en vente.
+    // État actuel de chaque produit : la bague n'a pas de photo, et la commande a pris la seule
+    // pièce de sa déclinaison T52 : épuisée, elle n'est plus en vente.
     expect(
       body.elements[0].lignes.map(
         (l: { photo: string | null; enVente: boolean }) => [l.photo, l.enVente],
       ),
     ).toEqual([
       [`/boutique/photos/${photoCollier}`, true],
-      [null, true],
+      [null, false],
     ]);
+    const enVente = async () => {
+      const { body: detail } = await admin
+        .get(`/api/admin/commandes/${idCommande}`)
+        .expect(200);
+      return detail.lignes.map((l: { enVente: boolean }) => l.enVente);
+    };
+    // De nouveau en stock, elle revient en vente ; masquée, elle n'y est plus.
+    const declinaisons = base.getRepository(Declinaison);
+    await declinaisons.increment({ id: t52 }, 'stock', 1);
+    expect(await enVente()).toEqual([true, true]);
     await base.getRepository(Produit).update({ id: bague }, { masque: true });
-    const { body: detail } = await admin
-      .get(`/api/admin/commandes/${idCommande}`)
-      .expect(200);
+    const masquee = await enVente();
     await base.getRepository(Produit).update({ id: bague }, { masque: false });
-    expect(detail.lignes.map((l: { enVente: boolean }) => l.enVente)).toEqual([
-      true,
-      false,
-    ]);
+    await declinaisons.decrement({ id: t52 }, 'stock', 1);
+    expect(masquee).toEqual([true, false]);
 
     await awa.get('/api/admin/commandes').expect(401);
   });

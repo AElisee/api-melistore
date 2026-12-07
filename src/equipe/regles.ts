@@ -20,7 +20,11 @@ import {
 type Membre = { id: number; proprietaire: boolean };
 
 /** Champs d'une modification qui touchent aux droits du membre. */
-type Changements = { permissions?: unknown; actif?: unknown };
+type Changements = {
+  permissions?: unknown;
+  roleId?: unknown;
+  actif?: unknown;
+};
 
 /** Pourquoi `acteur` ne peut pas modifier `cible` ainsi, ou `null` s'il le peut. */
 export const refusModification = (
@@ -33,11 +37,29 @@ export const refusModification = (
   }
   if (
     cible.id === acteur.id &&
-    (changements.permissions !== undefined || changements.actif !== undefined)
+    (changements.permissions !== undefined ||
+      changements.roleId !== undefined ||
+      changements.actif !== undefined)
   ) {
-    return "Vous ne pouvez ni changer vos propres permissions ni suspendre votre compte : demandez-le à un autre membre qui gère l'équipe.";
+    return "Vous ne pouvez ni changer vos propres permissions ou votre rôle, ni suspendre votre compte : demandez-le à un autre membre qui gère l'équipe.";
   }
   return null;
+};
+
+/**
+ * Pourquoi le rôle `nom` ne peut pas être supprimé (des membres le portent encore), ou `null` :
+ * « … est encore celui de Awa Koné et Koffi Yao : … ».
+ */
+export const refusSuppressionRole = (
+  nom: string,
+  membres: readonly string[],
+): string | null => {
+  if (!membres.length) return null;
+  const noms =
+    membres.length === 1
+      ? membres[0]
+      : `${membres.slice(0, -1).join(', ')} et ${membres.at(-1)}`;
+  return `Le rôle « ${nom} » est encore celui de ${noms} : donnez-${membres.length === 1 ? 'lui' : 'leur'} un autre rôle avant de le supprimer.`;
 };
 
 /** Pourquoi `acteur` ne peut pas supprimer `cible`, ou `null` s'il le peut. */
@@ -106,11 +128,15 @@ export const listePermissions = (permissions: unknown) => {
 /** « Suspendu · Permissions : Commandes, Avis » : ce qu'une modification a changé, pour le journal. */
 export const detailModificationMembre = (corps: unknown) => {
   if (!corps || typeof corps !== 'object') return undefined;
-  const { nom, email, permissions, actif } = corps as Record<string, unknown>;
+  const { nom, roleId, email, permissions, actif } = corps as Record<
+    string,
+    unknown
+  >;
   const parties = [
     actif === false && 'Suspendu',
     actif === true && 'Réactivé',
     nom !== undefined && 'Nom',
+    roleId !== undefined && 'Rôle',
     email !== undefined && 'E-mail',
     permissions !== undefined &&
       `Permissions : ${listePermissions(permissions)}`,

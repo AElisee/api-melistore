@@ -25,6 +25,7 @@ export type Resultat = (typeof RESULTATS)[number];
 export const TYPES_CIBLE = [
   'compte',
   'membre',
+  'role',
   'commande',
   'collection',
   'categorie',
@@ -139,6 +140,9 @@ export const ACTIONS = {
     libelle: 'Mot de passe réinitialisé',
   },
   'membre.supprime': { categorie: 'equipe', libelle: 'Membre supprimé' },
+  'role.ajoute': { categorie: 'equipe', libelle: 'Rôle ajouté' },
+  'role.modifie': { categorie: 'equipe', libelle: 'Rôle modifié' },
+  'role.supprime': { categorie: 'equipe', libelle: 'Rôle supprimé' },
 } as const satisfies Record<string, { categorie: Categorie; libelle: string }>;
 
 export type Action = keyof typeof ACTIONS;

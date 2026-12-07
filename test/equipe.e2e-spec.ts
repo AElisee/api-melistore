@@ -4,15 +4,24 @@ import request from 'supertest';
 import { DataSource, Like } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { Administrateur } from './../src/auth/entites/administrateur.entity.js';
+import { Role } from './../src/auth/entites/role.entity.js';
 import { configurerApplication } from './../src/configurer-application.js';
 
 type Membre = {
   id: number;
   nom: string;
+  role: { id: number; nom: string } | null;
   email: string;
   proprietaire: boolean;
   actif: boolean;
   permissions: string[];
+};
+
+type RoleEquipe = {
+  id: number;
+  nom: string;
+  permissions: string[];
+  nombreMembres: number;
 };
 
 type Evenement = {
@@ -23,7 +32,7 @@ type Evenement = {
   detail: string | null;
 };
 
-// Travaille sur la vraie base : le membre « e2e-equipe-… » est supprimé à la fin, et les entrées du
+// Travaille sur la vraie base : le membre « e2e-equipe-… » et les rôles « Rôle E2E … » sont supprimés à la fin, et les entrées du
 // journal écrites pendant les tests le sont par `journal-global-setup.ts`.
 describe('Équipe et journal (e2e)', () => {
   let app: NestExpressApplication;
@@ -32,6 +41,8 @@ describe('Équipe et journal (e2e)', () => {
   const email = `e2e-equipe-${suffixe}@exemple.test`;
   const nom = `Membre E2E ${suffixe}`;
   let membre: Membre;
+  let role: RoleEquipe;
+  let autreRole: RoleEquipe;
   // Session du membre, gardée d'un test à l'autre : la connexion admin est limitée à 5 par minute.
   let session: ReturnType<typeof request.agent>;
 
@@ -77,6 +88,10 @@ describe('Équipe et journal (e2e)', () => {
       .get(DataSource)
       .getRepository(Administrateur)
       .delete({ email: Like(`e2e-equipe-%@exemple.test`) });
+    await app
+      .get(DataSource)
+      .getRepository(Role)
+      .delete({ nom: Like(`Rôle E2E ${suffixe}%`) });
     await proprietaire.post('/api/admin/auth/sign-out');
     await app.close();
   });
@@ -93,11 +108,53 @@ describe('Équipe et journal (e2e)', () => {
     );
   });
 
+  it('crée des rôles, chacun avec un nom unique et un modèle de permissions', async () => {
+    const { body } = await proprietaire
+      .post('/api/admin/equipe/roles')
+      .send({ nom: `  Rôle E2E ${suffixe} `, permissions: ['avis.moderer'] })
+      .expect(201);
+    role = body as RoleEquipe;
+    expect(role).toMatchObject({
+      nom: `Rôle E2E ${suffixe}`,
+      permissions: ['avis.consulter', 'avis.moderer'],
+      nombreMembres: 0,
+    });
+    ({ body: autreRole } = await proprietaire
+      .post('/api/admin/equipe/roles')
+      .send({ nom: `Rôle E2E ${suffixe} bis`, permissions: [] })
+      .expect(201));
+
+    const { body: conflit } = await proprietaire
+      .post('/api/admin/equipe/roles')
+      .send({ nom: `Rôle E2E ${suffixe}`, permissions: [] })
+      .expect(409);
+    expect(conflit.message).toContain(`« Rôle E2E ${suffixe} »`);
+    const { body: invalide } = await proprietaire
+      .post('/api/admin/equipe/roles')
+      .send({ nom: ' ', permissions: ['tout'] })
+      .expect(400);
+    expect(invalide.message).toEqual(
+      expect.arrayContaining(['Le nom du rôle est obligatoire.']),
+    );
+
+    const { body: renomme } = await proprietaire
+      .patch(`/api/admin/equipe/roles/${autreRole.id}`)
+      .send({ nom: `Rôle E2E ${suffixe} ter` })
+      .expect(200);
+    expect(renomme).toMatchObject({ nom: `Rôle E2E ${suffixe} ter` });
+    await proprietaire
+      .patch(`/api/admin/equipe/roles/${autreRole.id}`)
+      .send({ nom: role.nom })
+      .expect(409);
+    await proprietaire.patch('/api/admin/equipe/roles/0').send({}).expect(404);
+  });
+
   it('ajoute un membre, et refuse une seconde fois la même adresse', async () => {
     const { body } = await proprietaire
       .post('/api/admin/equipe')
       .send({
         nom,
+        roleId: role.id,
         email: `  ${email.toUpperCase()} `,
         motDePasse: 'premier-mot-de-passe',
         permissions: ['avis.moderer', 'avis.moderer'],
@@ -106,6 +163,7 @@ describe('Équipe et journal (e2e)', () => {
     membre = body as Membre;
     expect(membre).toMatchObject({
       nom,
+      role: { id: role.id, nom: role.nom },
       email,
       proprietaire: false,
       actif: true,
@@ -115,17 +173,41 @@ describe('Équipe et journal (e2e)', () => {
 
     const { body: conflit } = await proprietaire
       .post('/api/admin/equipe')
-      .send({ nom, email, motDePasse: 'autre-mot-de-passe', permissions: [] })
+      .send({
+        nom,
+        roleId: role.id,
+        email,
+        motDePasse: 'autre-mot-de-passe',
+        permissions: [],
+      })
       .expect(409);
     expect(conflit.message).toContain(email);
 
+    const { body: roleInconnu } = await proprietaire
+      .post('/api/admin/equipe')
+      .send({
+        nom,
+        roleId: 999_999_999,
+        email: `e2e-equipe-${suffixe}-autre@exemple.test`,
+        motDePasse: 'autre-mot-de-passe',
+        permissions: [],
+      })
+      .expect(404);
+    expect(roleInconnu.message).toContain('rôle');
+
     const { body: invalide } = await proprietaire
       .post('/api/admin/equipe')
-      .send({ nom: '', email: 'x', motDePasse: 'court', permissions: ['tout'] })
+      .send({
+        nom: '',
+        email: 'x',
+        motDePasse: 'court',
+        permissions: ['tout'],
+      })
       .expect(400);
     expect(invalide.message).toEqual(
       expect.arrayContaining([
         'Le nom du membre est obligatoire.',
+        'Choisissez le rôle du membre.',
         "L'adresse e-mail n'est pas valide.",
         'Le mot de passe doit contenir au moins 8 caractères.',
       ]),
@@ -162,7 +244,18 @@ describe('Équipe et journal (e2e)', () => {
     await agent.get('/api/admin/equipe').expect(200);
     await agent
       .post('/api/admin/equipe')
-      .send({ nom, email, motDePasse: 'autre-mot-de-passe', permissions: [] })
+      .send({
+        nom,
+        roleId: role.id,
+        email,
+        motDePasse: 'autre-mot-de-passe',
+        permissions: [],
+      })
+      .expect(403);
+    await agent.get('/api/admin/equipe/roles').expect(200);
+    await agent
+      .post('/api/admin/equipe/roles')
+      .send({ nom: `Rôle E2E ${suffixe} pirate`, permissions: [] })
       .expect(403);
 
     // Il gère l'équipe, mais ni le propriétaire ni ses propres droits.
@@ -177,11 +270,42 @@ describe('Équipe et journal (e2e)', () => {
       .patch(`/api/admin/equipe/${membre.id}`)
       .send({ permissions: ['journal.consulter'] })
       .expect(403);
+    await agent
+      .patch(`/api/admin/equipe/${membre.id}`)
+      .send({ roleId: autreRole.id })
+      .expect(403);
     await agent.delete(`/api/admin/equipe/${proprio.id}`).expect(403);
     await agent
       .patch(`/api/admin/equipe/${membre.id}`)
       .send({ nom: `${nom} (renommé)` })
       .expect(200);
+  });
+
+  it('change le rôle d’un membre sans toucher à ses permissions, et garde un rôle porté', async () => {
+    const { body } = await proprietaire
+      .patch(`/api/admin/equipe/${membre.id}`)
+      .send({ roleId: autreRole.id })
+      .expect(200);
+    expect(body).toMatchObject({
+      role: { id: autreRole.id, nom: `Rôle E2E ${suffixe} ter` },
+      permissions: [
+        'commandes.consulter',
+        'equipe.consulter',
+        'equipe.modifier',
+      ],
+    });
+
+    const { body: roles } = await proprietaire
+      .get('/api/admin/equipe/roles')
+      .expect(200);
+    expect(
+      (roles as RoleEquipe[]).find((r) => r.id === autreRole.id),
+    ).toMatchObject({ nombreMembres: 1 });
+
+    const { body: refus } = await proprietaire
+      .delete(`/api/admin/equipe/roles/${autreRole.id}`)
+      .expect(409);
+    expect(refus.message).toContain(`${nom} (renommé)`);
   });
 
   it('suspend un membre : ses sessions ferment et il ne peut plus se connecter', async () => {
@@ -271,5 +395,20 @@ describe('Équipe et journal (e2e)', () => {
       action: 'membre.supprime',
       cible: { libelle: `${nom} (renommé)` },
     });
+  });
+
+  it('supprime un rôle que plus personne ne porte', async () => {
+    await proprietaire
+      .delete(`/api/admin/equipe/roles/${autreRole.id}`)
+      .expect(204);
+    await proprietaire
+      .delete(`/api/admin/equipe/roles/${autreRole.id}`)
+      .expect(404);
+    const actions = (await journal({ categorie: 'equipe' })).map(
+      (e) => e.action,
+    );
+    expect(actions).toEqual(
+      expect.arrayContaining(['role.ajoute', 'role.modifie', 'role.supprime']),
+    );
   });
 });

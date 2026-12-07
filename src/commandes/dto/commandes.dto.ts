@@ -199,7 +199,7 @@ export class LigneCommandeAdminDto extends LigneCommandeDto {
    */
   photo: string | null;
 
-  /** Le produit existe encore et n'est pas masqué : sa fiche s'ouvre dans la boutique. */
+  /** Le produit existe encore, n'est pas masqué ni épuisé : sa fiche s'ouvre dans la boutique. */
   enVente: boolean;
 }
 

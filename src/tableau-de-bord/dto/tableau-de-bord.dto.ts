@@ -89,7 +89,7 @@ export class MeilleureVenteDto {
   /** URL de la première photo actuelle, `null` si le produit a été supprimé. */
   photo: string | null;
 
-  /** Le produit existe et n'est pas masqué : sa fiche s'ouvre dans la boutique. */
+  /** Le produit existe, n'est pas masqué ni épuisé : sa fiche s'ouvre dans la boutique. */
   enVente: boolean;
 }
 

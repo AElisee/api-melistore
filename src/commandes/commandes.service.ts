@@ -21,7 +21,7 @@ import { Utilisateur } from '../auth/entites/utilisateur.entity.js';
 import { Declinaison } from '../boutique/entites/declinaison.entity.js';
 import { PhotoProduit } from '../boutique/entites/photo-produit.entity.js';
 import { Produit } from '../boutique/entites/produit.entity.js';
-import { urlPhoto } from '../boutique/produits.service.js';
+import { produitsEnVente, urlPhoto } from '../boutique/produits.service.js';
 import { motifsRecherche } from '../comptes/regles.js';
 import { Parametres } from '../parametres/entites/parametres.entity.js';
 import {
@@ -95,8 +95,8 @@ const versDtoClient = (c: Commande): CommandeClientDto => ({
 });
 
 /**
- * `photos` : première photo de chaque produit ; `enVente` : produits qui existent encore et ne
- * sont pas masqués (leur fiche s'ouvre dans la boutique).
+ * `photos` : première photo de chaque produit ; `enVente` : produits dont la fiche s'ouvre dans
+ * la boutique (ils existent, ne sont pas masqués et ne sont pas épuisés).
  */
 const versDtoAdmin = (
   c: Commande,
@@ -490,20 +490,17 @@ export class CommandesService {
       ...new Set(commandes.flatMap((c) => c.lignes.map((l) => l.produitId))),
     ];
     const photos = new Map<string, string>();
-    const enVente = new Set<string>();
+    let enVente = new Set<string>();
     if (ids.length) {
-      const [trouvees, visibles] = await Promise.all([
+      const [trouvees, enStock] = await Promise.all([
         this.photos.find({
           select: { id: true, produitId: true },
           where: { produitId: In(ids) },
           order: { position: 'ASC' },
         }),
-        this.base.getRepository(Produit).find({
-          select: { id: true },
-          where: { id: In(ids), masque: false },
-        }),
+        produitsEnVente(this.base.getRepository(Produit), ids),
       ]);
-      for (const p of visibles) enVente.add(p.id);
+      enVente = enStock;
       for (const ph of trouvees) {
         if (!photos.has(ph.produitId))
           photos.set(ph.produitId, urlPhoto(ph.id));

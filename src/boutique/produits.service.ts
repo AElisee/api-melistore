@@ -81,6 +81,28 @@ export const CONDITIONS_NIVEAU: Record<NiveauStock, string> = {
   faible: `(${EST_FAIBLE_OU_EPUISE} AND NOT ${EST_EPUISE})`,
   ok: `NOT ${EST_FAIBLE_OU_EPUISE}`,
 };
+/**
+ * En vente dans la boutique : non masqué et pas entièrement épuisé (stock sans déclinaisons, ou au
+ * moins une déclinaison en stock). Un produit épuisé disparaît de la boutique et revient avec son stock.
+ */
+export const EN_STOCK = `((NOT ${A_DES_DECLINAISONS} AND p.stock > 0) OR EXISTS (SELECT 1 FROM declinaisons d WHERE d.produitId = p.id AND d.stock > 0))`;
+export const EN_VENTE = `(p.masque = false AND ${EN_STOCK})`;
+
+/** Parmi `ids`, les produits en vente dans la boutique (leur page s'ouvre). */
+export const produitsEnVente = async (
+  produits: Repository<Produit>,
+  ids: string[],
+) => {
+  if (!ids.length) return new Set<string>();
+  const lignes = await produits
+    .createQueryBuilder('p')
+    .select('p.id', 'id')
+    .where('p.id IN (:...ids)', { ids })
+    .andWhere(EN_VENTE)
+    .getRawMany<{ id: string }>();
+  return new Set(lignes.map((l) => l.id));
+};
+
 const STOCK_TOTAL =
   'COALESCE((SELECT SUM(d.stock) FROM declinaisons d WHERE d.produitId = p.id), p.stock)';
 
@@ -119,7 +141,7 @@ export class ProduitsService implements OnApplicationBootstrap {
   async listerPublics(
     requete: ProduitsPublicsRequeteDto,
   ): Promise<PageProduitsPublicsDto> {
-    const qb = this.filtrer(requete).andWhere('p.masque = false');
+    const qb = this.filtrer(requete).andWhere(EN_VENTE);
     if (requete.sauf) qb.andWhere('p.id <> :sauf', { sauf: requete.sauf });
     if (requete.misEnAvant !== undefined) {
       qb.andWhere('p.misEnAvant = :misEnAvant', {
@@ -146,6 +168,11 @@ export class ProduitsService implements OnApplicationBootstrap {
   async lirePublic(id: string): Promise<ProduitPublicDto> {
     const produit = await this.chargerComplet(id);
     if (!produit || produit.masque) throw produitIntrouvable();
+    // Épuisé (toutes ses déclinaisons) : retiré de la boutique jusqu'au retour du stock.
+    const stocks = produit.declinaisons.length
+      ? produit.declinaisons.map((d) => d.stock)
+      : [produit.stock];
+    if (stocks.every((s) => s <= 0)) throw produitIntrouvable();
     const declinaisons = produit.declinaisons.map((d) => ({
       id: d.id,
       nom: d.nom,

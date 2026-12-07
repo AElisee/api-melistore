@@ -6,6 +6,7 @@ import { AppModule } from './../src/app.module.js';
 import { configurerApplication } from './../src/configurer-application.js';
 import { Categorie } from './../src/boutique/entites/categorie.entity.js';
 import { Collection } from './../src/boutique/entites/collection.entity.js';
+import { Declinaison } from './../src/boutique/entites/declinaison.entity.js';
 import { Produit } from './../src/boutique/entites/produit.entity.js';
 
 /** PNG 1×1 transparent, valide. */
@@ -407,6 +408,49 @@ describe('Boutique (e2e)', () => {
       quantiteMax: 5,
     });
     expect(fiche).not.toHaveProperty('stock');
+  });
+
+  it('retire de la boutique un produit épuisé, et l’y remet quand le stock revient', async () => {
+    const declinaisons = base.getRepository(Declinaison);
+    const stocks = await declinaisons.find({ where: { produitId } });
+    const visible = async () => {
+      const { body: structure } = await request(app.getHttpServer())
+        .get('/api/boutique/structure')
+        .expect(200);
+      const { body: page } = await request(app.getHttpServer())
+        .get(
+          `/api/boutique/produits?collection=${collectionId}&recherche=ivoire`,
+        )
+        .expect(200);
+      return {
+        collection: structure.collections.some(
+          (c: { id: string }) => c.id === collectionId,
+        ),
+        total: page.total as number,
+      };
+    };
+
+    // Une déclinaison épuisée sur deux : le produit reste en vente.
+    await declinaisons.update({ id: stocks[0].id }, { stock: 0 });
+    expect(await visible()).toEqual({ collection: true, total: 1 });
+
+    // Toutes épuisées : ni dans les listes, ni sa fiche, ni sa collection (vide).
+    await declinaisons.update({ produitId }, { stock: 0 });
+    expect(await visible()).toEqual({ collection: false, total: 0 });
+    const { body: introuvable } = await request(app.getHttpServer())
+      .get(`/api/boutique/produits/${produitId}`)
+      .expect(404);
+    expect(introuvable.message).toContain('retiré de la boutique');
+    // L'admin le voit toujours.
+    await admin.get(`/api/admin/boutique/produits/${produitId}`).expect(200);
+
+    for (const { id, stock } of stocks) {
+      await declinaisons.update({ id }, { stock });
+    }
+    expect(await visible()).toEqual({ collection: true, total: 1 });
+    await request(app.getHttpServer())
+      .get(`/api/boutique/produits/${produitId}`)
+      .expect(200);
   });
 
   it('cache un produit masqué et refuse de supprimer une catégorie ou une collection non vide', async () => {

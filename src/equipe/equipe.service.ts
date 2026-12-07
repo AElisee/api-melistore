@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
 import { Administrateur } from '../auth/entites/administrateur.entity.js';
+import { Role } from '../auth/entites/role.entity.js';
 import { MotsDePasseService } from '../auth/mots-de-passe.service.js';
 import { SessionsService } from '../auth/sessions.service.js';
 import {
@@ -36,6 +37,8 @@ export class EquipeService {
   constructor(
     @InjectRepository(Administrateur)
     private readonly administrateurs: Repository<Administrateur>,
+    @InjectRepository(Role)
+    private readonly roles: Repository<Role>,
     private readonly motsDePasse: MotsDePasseService,
     private readonly sessions: SessionsService,
   ) {}
@@ -43,6 +46,7 @@ export class EquipeService {
   /** Le propriétaire d'abord, puis les membres actifs, puis les suspendus, chacun par nom. */
   async lister(): Promise<MembreDto[]> {
     const membres = await this.administrateurs.find({
+      relations: { role: true },
       order: { proprietaire: 'DESC', actif: 'DESC', nom: 'ASC', id: 'ASC' },
     });
     return membres.map((m) => MembreDto.depuis(m));
@@ -51,7 +55,7 @@ export class EquipeService {
   /** 403 si le membre recevrait une permission que `acteur` n'a pas. */
   async creer(
     acteur: Administrateur,
-    { nom, email, motDePasse, permissions }: CreerMembreDto,
+    { nom, roleId, email, motDePasse, permissions }: CreerMembreDto,
   ): Promise<MembreDto> {
     const refus = refusPermissions(
       permissionsEffectives(acteur),
@@ -60,8 +64,10 @@ export class EquipeService {
     );
     if (refus) throw new ForbiddenException(refus);
     if (await this.administrateurs.existsBy({ email })) throw emailPris(email);
+    await this.verifierRole(roleId);
     const { identifiers } = await this.administrateurs.insert({
       nom,
+      roleId,
       email,
       motDePasse: await this.motsDePasse.hacher(motDePasse),
       permissions: normaliserPermissions(permissions),
@@ -99,9 +105,13 @@ export class EquipeService {
     ) {
       throw emailPris(dto.email);
     }
+    if (dto.roleId !== undefined && dto.roleId !== membre.roleId) {
+      await this.verifierRole(dto.roleId);
+    }
 
     await this.administrateurs.update(id, {
       ...(dto.nom !== undefined && { nom: dto.nom }),
+      ...(dto.roleId !== undefined && { roleId: dto.roleId }),
       ...(dto.email !== undefined && { email: dto.email }),
       ...(dto.permissions !== undefined && {
         permissions: normaliserPermissions(dto.permissions),
@@ -135,8 +145,20 @@ export class EquipeService {
     await this.administrateurs.delete(id);
   }
 
+  /** 404 si le rôle choisi n'existe pas (ou plus). */
+  private async verifierRole(id: number) {
+    if (!(await this.roles.existsBy({ id }))) {
+      throw new NotFoundException(
+        `Le rôle n°${id} n'existe pas (ou plus) : choisissez-en un autre.`,
+      );
+    }
+  }
+
   private async trouver(id: number) {
-    const membre = await this.administrateurs.findOneBy({ id });
+    const membre = await this.administrateurs.findOne({
+      where: { id },
+      relations: { role: true },
+    });
     if (!membre) {
       throw new NotFoundException(
         `Le membre n°${id} n'existe pas (ou plus) dans l'équipe.`,

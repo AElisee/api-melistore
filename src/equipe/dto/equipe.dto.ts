@@ -6,10 +6,12 @@ import {
   IsBoolean,
   IsEmail,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { NouveauMotDePasse } from '../../auth/dto/mot-de-passe.dto.js';
 import { Nettoyer, NormaliserEmail } from '../../auth/dto/transformations.js';
@@ -24,6 +26,14 @@ const LISTE_PERMISSIONS = PERMISSIONS.join(', ');
 
 // ───────────── Réponses ─────────────
 
+/** Rôle tel qu'un membre le porte. */
+export class RoleResumeDto {
+  id: number;
+
+  /** @example "Modérateur" */
+  nom: string;
+}
+
 /** Membre de l'équipe (compte de l'espace admin), sans mot de passe. */
 export class MembreDto {
   id: number;
@@ -33,6 +43,9 @@ export class MembreDto {
 
   /** @example "awa@melistore.ci" */
   email: string;
+
+  /** Rôle choisi à l'ajout, `null` pour le propriétaire et les comptes plus anciens. */
+  role: RoleResumeDto | null;
 
   /** Compte `ADMIN_EMAIL` créé au démarrage : toutes les permissions, intouchable depuis l'équipe. */
   proprietaire: boolean;
@@ -58,6 +71,7 @@ export class MembreDto {
       id: admin.id,
       nom: admin.nom,
       email: admin.email,
+      role: admin.role ? { id: admin.role.id, nom: admin.role.nom } : null,
       proprietaire: admin.proprietaire,
       actif: admin.actif,
       permissions: permissionsEffectives(admin),
@@ -78,6 +92,13 @@ const NomMembre = () =>
     MaxLength(100, { message: 'Le nom dépasse 100 caractères.' }),
   );
 
+/** Identifiant d'un rôle de l'équipe. */
+const RoleMembre = () =>
+  applyDecorators(
+    IsInt({ message: 'Choisissez le rôle du membre.' }),
+    Min(1, { message: 'Choisissez le rôle du membre.' }),
+  );
+
 const EmailMembre = () =>
   applyDecorators(
     NormaliserEmail(),
@@ -85,7 +106,8 @@ const EmailMembre = () =>
     MaxLength(254, { message: "L'adresse e-mail dépasse 254 caractères." }),
   );
 
-const PermissionsMembre = () =>
+/** Permissions par module et par action (liste vide : aucune), partagées avec les rôles. */
+export const PermissionsMembre = () =>
   applyDecorators(
     IsArray({ message: 'Les permissions doivent être une liste.' }),
     ArrayMaxSize(PERMISSIONS.length, {
@@ -101,6 +123,10 @@ export class CreerMembreDto {
   /** @example "Awa Koné" */
   @NomMembre()
   nom: string;
+
+  /** Rôle du membre (obligatoire) ; ses permissions servent de modèle à `permissions`. @example 2 */
+  @RoleMembre()
+  roleId: number;
 
   /** Adresse de connexion à l'admin. @example "awa@melistore.ci" */
   @EmailMembre()
@@ -125,6 +151,11 @@ export class ModifierMembreDto {
   @IsOptional()
   @NomMembre()
   nom?: string;
+
+  /** Nouveau rôle ; ne change pas les permissions (les envoyer aussi). @example 2 */
+  @IsOptional()
+  @RoleMembre()
+  roleId?: number;
 
   @IsOptional()
   @EmailMembre()

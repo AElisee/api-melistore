@@ -68,7 +68,12 @@ export class AdminEquipeController {
       libelle: reponse?.nom,
     }),
     detail: ({ reponse }) =>
-      `Permissions : ${listePermissions(reponse?.permissions)}`,
+      [
+        reponse?.role && `Rôle : ${reponse.role.nom}`,
+        `Permissions : ${listePermissions(reponse?.permissions)}`,
+      ]
+        .filter(Boolean)
+        .join(' · '),
   })
   creer(
     @AdminConnecte() acteur: Administrateur,
@@ -77,7 +82,7 @@ export class AdminEquipeController {
     return this.equipe.creer(acteur, dto);
   }
 
-  /** Nom, e-mail, permissions, suspension (`actif: false`) ou réactivation. */
+  /** Nom, rôle, e-mail, permissions, suspension (`actif: false`) ou réactivation. */
   @Patch(':id')
   @ExigePermission('equipe.modifier')
   @Journaliser<MembreDto>('membre.modifie', {

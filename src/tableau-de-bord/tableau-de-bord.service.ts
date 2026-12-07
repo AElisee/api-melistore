@@ -4,7 +4,11 @@ import { In, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { Avis } from '../avis/entites/avis.entity.js';
 import { PhotoProduit } from '../boutique/entites/photo-produit.entity.js';
 import { Produit } from '../boutique/entites/produit.entity.js';
-import { CONDITIONS_NIVEAU, urlPhoto } from '../boutique/produits.service.js';
+import {
+  CONDITIONS_NIVEAU,
+  produitsEnVente,
+  urlPhoto,
+} from '../boutique/produits.service.js';
 import type { Statut } from '../commandes/constantes.js';
 import { Commande } from '../commandes/entites/commande.entity.js';
 import { VisitesJour } from '../visites/entites/visites-jour.entity.js';
@@ -125,23 +129,19 @@ export class TableauDeBordService {
   ): Promise<MeilleureVenteDto[]> {
     const ids = ventes.map((v) => v.produitId);
     if (!ids.length) return [];
-    const [photos, visibles] = await Promise.all([
+    const [photos, enVente] = await Promise.all([
       this.photos.find({
         select: { id: true, produitId: true },
         where: { produitId: In(ids) },
         order: { position: 'ASC' },
       }),
-      this.produits.find({
-        select: { id: true },
-        where: { id: In(ids), masque: false },
-      }),
+      produitsEnVente(this.produits, ids),
     ]);
     const premieres = new Map<string, string>();
     for (const ph of photos) {
       if (!premieres.has(ph.produitId))
         premieres.set(ph.produitId, urlPhoto(ph.id));
     }
-    const enVente = new Set(visibles.map((p) => p.id));
     return ventes.map((v) => ({
       ...v,
       photo: premieres.get(v.produitId) ?? null,

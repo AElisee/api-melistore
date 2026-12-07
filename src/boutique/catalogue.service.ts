@@ -17,6 +17,7 @@ import type {
 import { Categorie } from './entites/categorie.entity.js';
 import { Collection } from './entites/collection.entity.js';
 import { Produit } from './entites/produit.entity.js';
+import { EN_VENTE } from './produits.service.js';
 import { erreursOrdre, nouvelIdentifiantLisible } from './regles.js';
 
 const collectionIntrouvable = (id: string) =>
@@ -29,7 +30,8 @@ const categorieIntrouvable = (id: string) =>
     `La catégorie « ${id} » n'existe pas ou a été supprimée : rechargez la page.`,
   );
 
-type Comptes = Map<string, { total: number; masques: number }>;
+/** Par catégorie : tous ses produits, les masqués, et ceux en vente dans la boutique. */
+type Comptes = Map<string, { total: number; masques: number; enVente: number }>;
 
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
@@ -49,7 +51,7 @@ export class CatalogueService {
 
   // ───────────── Lecture ─────────────
 
-  /** Boutique : collections et catégories qui ont au moins un produit visible, dans l'ordre. */
+  /** Boutique : collections et catégories qui ont au moins un produit en vente (visible et en stock), dans l'ordre. */
   async listerPubliques(): Promise<StructurePubliqueDto> {
     const [{ collections, horsCollection }, comptes] = await Promise.all([
       this.chargerTout(),
@@ -63,7 +65,7 @@ export class CatalogueService {
             id: cat.id,
             nom: cat.nom,
             description: cat.description,
-            nombreProduits: c ? c.total - c.masques : 0,
+            nombreProduits: c?.enVente ?? 0,
           };
         })
         .filter((cat) => cat.nombreProduits > 0);
@@ -353,12 +355,22 @@ export class CatalogueService {
       .select('p.categorieId', 'categorieId')
       .addSelect('COUNT(*)', 'total')
       .addSelect('SUM(p.masque)', 'masques')
+      .addSelect(`SUM(CASE WHEN ${EN_VENTE} THEN 1 ELSE 0 END)`, 'enVente')
       .groupBy('p.categorieId')
-      .getRawMany<{ categorieId: string; total: string; masques: string }>();
+      .getRawMany<{
+        categorieId: string;
+        total: string;
+        masques: string;
+        enVente: string;
+      }>();
     return new Map(
       lignes.map((l) => [
         l.categorieId,
-        { total: Number(l.total), masques: Number(l.masques) },
+        {
+          total: Number(l.total),
+          masques: Number(l.masques),
+          enVente: Number(l.enVente),
+        },
       ]),
     );
   }
